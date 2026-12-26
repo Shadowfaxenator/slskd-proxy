@@ -10,6 +10,8 @@ services:
       IDLE_TIMEOUT: "60m"
       WAIT_FOR_UPLOADS: "true"
       WAIT_FOR_DOWNLOADS: "true"
+      # Optional public labels only, e.g. '{"172.18.0.5":"Music server"}'
+      CLIENT_NAMES: "{}"
       ACTIVITY_REGEX: ""
       # Optional email notifications. Leave WEBHOOK_SECRET empty to disable.
       WEBHOOK_SECRET: ""

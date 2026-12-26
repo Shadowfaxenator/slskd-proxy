@@ -55,3 +55,35 @@ func TestActivitySources(t *testing.T) {
 		t.Fatal("manual action")
 	}
 }
+
+func TestClientLabels(t *testing.T) {
+	names, err := parseClientNames(`{"10.0.0.1":"Music server"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := gate{clientNames: names}
+	for _, tc := range []struct{ ip, agent, want string }{
+		{"10.0.0.1", "Chrome/123", "Music server"},
+		{"10.0.0.2", "Soularr/2 python-requests/1", "Soularr"},
+		{"10.0.0.2", "Chrome/1 Safari/2 Edg/3", "Edge"},
+		{"10.0.0.2", "unrecognized", "Unknown app"},
+	} {
+		r := httptest.NewRequest("GET", "/api/v0/users/SECRET?key=SECRET", nil)
+		r.RemoteAddr = tc.ip + ":5555"
+		r.Header.Set("User-Agent", tc.agent+" SECRET")
+		r.Header.Set("Authorization", "Bearer SECRET")
+		r.Header.Set("X-API-Key", "SECRET")
+		r.Header.Set("X-Client-Name", "SECRET")
+		a := g.namedSource(r)
+		if a.Name != tc.want {
+			t.Fatal(a.Name)
+		}
+		b, err := json.Marshal(snapshot{LastConnect: &a, LastReset: &a})
+		if err != nil || strings.Contains(string(b), "SECRET") {
+			t.Fatal("sensitive input in status")
+		}
+	}
+	if _, err := parseClientNames("SECRET"); err == nil || strings.Contains(err.Error(), "SECRET") {
+		t.Fatal("unsafe config error")
+	}
+}

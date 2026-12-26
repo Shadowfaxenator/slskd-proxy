@@ -117,7 +117,7 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if action == "connect" {
-		err = g.ensure(r.Context(), source(r))
+		err = g.ensure(r.Context(), g.namedSource(r))
 	} else {
 		g.mu.Lock()
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

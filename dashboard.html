@@ -38,7 +38,7 @@ function tick(){
  set('uptime',duration(data.Uptime+elapsed))
 }
 function showSource(id,event){
- set(id,event?event.Client+' · '+event.Action:'None since startup')
+ set(id,event?[event.Name,event.Client,event.Action].filter(Boolean).join(' · '):'None since startup')
  set(id+'Time',event?new Date(event.At).toLocaleString():'')
 }
 async function refresh(){

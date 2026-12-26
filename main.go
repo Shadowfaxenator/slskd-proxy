@@ -17,6 +17,7 @@ import (
 )
 
 type gate struct {
+	clientNames       map[string]string
 	connection, reset *activity
 	last              time.Time
 	reason            string
@@ -160,7 +161,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g.match == nil || g.match.MatchString(r.Method+" "+r.URL.Path) {
-		if err := g.ensure(r.Context(), source(r)); err != nil {
+		if err := g.ensure(r.Context(), g.namedSource(r)); err != nil {
 			log.Printf("login check: %v", err)
 			http.Error(w, "slskd login unavailable", http.StatusBadGateway)
 			return
@@ -185,6 +186,10 @@ func main() {
 	}
 	g := &gate{endpoint: strings.TrimRight(u.String(), "/") + "/api/v0/server", key: os.Getenv("SLSKD_API_KEY"), idle: idle}
 	g.waitFor = transferChecks()
+	g.clientNames, err = parseClientNames(os.Getenv("CLIENT_NAMES"))
+	if err != nil {
+		log.Fatal(err)
+	}
 	if g.key == "" {
 		log.Fatal("set SLSKD_API_KEY")
 	}

@@ -12,7 +12,9 @@ Open `http://NAS-IP:8080/` for slskd or `/proxy/` for timers, transfers and **Co
 
 **Keep the dashboard on a trusted LAN.** Controls require no login. Disconnect can interrupt transfers. The next matching request reconnects, including background polling. Dashboard refreshes never reset the timer.
 
-The dashboard shows the last proxy connection request and idle timer reset with time, direct client IP and request category. A reverse proxy or NAT may mask the original client. Restarting clears these records.
+The dashboard shows the last proxy connection request and idle timer reset with time, app name, direct client IP and request category. A reverse proxy or NAT may mask the original client. Restarting clears these records.
+
+App names are best-effort guesses from known User-Agent markers. Override them by direct IP with `CLIENT_NAMES: '{"172.18.0.5":"Music server"}'`. Labels are public. Never put secrets in them.
 
 ## Environment variables
 
@@ -26,6 +28,7 @@ Set these under `environment` in Compose. Email alerts require a slskd `PrivateM
 | `IDLE_TIMEOUT` | `60m` | Time since the last matching request before disconnect checks begin. |
 | `WAIT_FOR_UPLOADS` | `true` | Wait for active uploads before automatic disconnect. |
 | `WAIT_FOR_DOWNLOADS` | `true` | Wait for active downloads before automatic disconnect. |
+| `CLIENT_NAMES` | `{}` | JSON map of IP addresses to public dashboard labels (up to 32 characters). |
 | `ACTIVITY_REGEX` | Empty | Go regex matching `METHOD /path`. Empty counts all proxied requests. |
 | `WEBHOOK_SECRET` | Empty | Match slskd’s `X-Webhook-Secret` header. Use a separate 32+ character secret. Empty disables email. |
 | `SMTP_HOST` | `smtp.gmail.com` | Outgoing mail server. |
