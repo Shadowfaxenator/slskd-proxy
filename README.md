@@ -7,19 +7,24 @@ to true in slskd.yml. The proxy does nothing until the first matching request.
 
 ## Docker Compose
 
-Unzip, enter slskd-proxy and create a private .env file beside compose.yaml.
-Use the actual network name from docker network ls and your slskd service name.
+Paste [compose.yaml](compose.yaml) into TOS 7 Container Manager → Projects →
+Add → Create YAML File. All settings are inline. No separate environment file
+or local build is required for a published image.
 
-    SLSKD_NETWORK=media_default
-    SLSKD_URL=http://slskd:5030
-    SLSKD_API_KEY=replace_with_your_key
-    IDLE_TIMEOUT=60m
-    WAIT_FOR_UPLOADS=true
-    WAIT_FOR_DOWNLOADS=true
+1. For a private GHCR image, sign in to ghcr.io on the NAS with your GitHub
+   username and a classic personal access token with read:packages access.
+   Keep the registry token in the registry login settings.
+2. Replace media_default with the network slskd already uses. Set SLSKD_URL
+   to its internal address and replace SLSKD_API_KEY with its readwrite key.
+3. Validate and apply. Open http://NAS-IP:8080 and use your slskd login.
+   The port binds all interfaces. Restrict access to your trusted LAN.
+   Keep the populated YAML private. Container administrators can read these
+   values. Escape literal dollar signs in Compose values as $$.
 
-Run docker compose up -d --build and open http://127.0.0.1:8080 on the host.
-Use your existing slskd login. Point other clients at the proxy too.
-Run docker compose logs -f proxy to see timeouts and failures.
+For CLI deployment use docker compose pull followed by docker compose up -d.
+The image workflow builds for Linux amd64 and arm64 on pushes to main,
+tagged latest and with the full commit SHA. To build locally instead,
+replace the image line with `build: .` in a checkout of this repository.
 
 ## Without Docker
 
@@ -56,15 +61,15 @@ Restarting the proxy loses its timer. Direct slskd traffic bypasses it.
 A manual disconnect may be reversed by the next request.
 
 Background polling, health probes and open tabs can prevent expiry or wake
-slskd again. Close the tab to test with IDLE_TIMEOUT=1m. Optionally add this
-line to .env to count only the home page and search submissions:
+slskd again. Close the tab to test with IDLE_TIMEOUT=1m. Optionally set this
+value in the Compose environment to count only the home page and search submissions:
 
-    ACTIVITY_REGEX=^(GET /|POST /api/v0/searches/?)$
+    ACTIVITY_REGEX: '^(GET /|POST /api/v0/searches/?)$$'
 
 The Go regex matches METHOD plus path without query. Other traffic passes
 through unchanged, even offline. Include the home page if the UI disables
 search while offline. Adjust for your actual browser paths. Recreate the
-container after changing .env with docker compose up -d.
+container after changing settings with docker compose up -d.
 
 ## Optional private-message email alerts
 
@@ -72,23 +77,23 @@ The proxy handles POST /hooks/slskd locally, without connecting to Soulseek
 or resetting the idle timer. It sends the sender, timestamp and full message
 to one fixed mailbox. Your mail provider will receive this content.
 
-Generate a separate secret with `openssl rand -hex 32`. Add these lines to
-the proxy's private .env file, replacing all placeholders. Keep both config
+Generate a separate secret with `openssl rand -hex 32`. Update these existing entries in
+the proxy’s Compose environment, replacing all placeholders. Keep both config
 files out of version control. The sender must be an email address.
 
-```dotenv
-WEBHOOK_SECRET=replace_with_generated_secret
-SMTP_HOST=smtp.gmail.com
-SMTP_PORT=587
-SMTP_USERNAME=sender@gmail.com
-SMTP_PASSWORD=replace_with_app_password
-NOTIFY_EMAIL=recipient@example.com
+```yaml
+WEBHOOK_SECRET: "replace_with_generated_secret"
+SMTP_HOST: "smtp.gmail.com"
+SMTP_PORT: "587"
+SMTP_USERNAME: "sender@gmail.com"
+SMTP_PASSWORD: "replace_with_app_password"
+NOTIFY_EMAIL: "recipient@example.com"
 ```
 
 For Gmail use an app password if available on your account. Other providers
 must support SMTP AUTH PLAIN over verified TLS. Port 465 uses implicit TLS.
 Other ports require STARTTLS. Leave WEBHOOK_SECRET unset to disable the endpoint.
-Run `docker compose up -d --build` after updating the proxy.
+Run `docker compose up -d` after updating the proxy.
 
 Merge this into slskd.yml and restart slskd. Use the same literal secret in
 both places. The hostname proxy assumes the shared Docker network in compose.yaml.

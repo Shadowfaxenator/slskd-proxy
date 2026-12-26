@@ -1,24 +1,25 @@
 services:
   proxy:
-    build: .
+    image: ghcr.io/shadowfaxenator/slskd-proxy:latest
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080" # Restrict to your trusted LAN
     environment:
-      SLSKD_URL: "${SLSKD_URL:-http://slskd:5030}"
-      SLSKD_API_KEY: "${SLSKD_API_KEY:?Set SLSKD_API_KEY}"
-      IDLE_TIMEOUT: "${IDLE_TIMEOUT:-60m}"
-      WAIT_FOR_UPLOADS: "${WAIT_FOR_UPLOADS:-true}"
-      WAIT_FOR_DOWNLOADS: "${WAIT_FOR_DOWNLOADS:-true}"
-      ACTIVITY_REGEX: "${ACTIVITY_REGEX:-}"
-      WEBHOOK_SECRET: "${WEBHOOK_SECRET:-}"
-      SMTP_HOST: "${SMTP_HOST:-smtp.gmail.com}"
-      SMTP_PORT: "${SMTP_PORT:-587}"
-      SMTP_USERNAME: "${SMTP_USERNAME:-}"
-      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
-      NOTIFY_EMAIL: "${NOTIFY_EMAIL:-}"
+      SLSKD_URL: "http://slskd:5030"
+      SLSKD_API_KEY: "REPLACE_WITH_SLSKD_API_KEY"
+      IDLE_TIMEOUT: "60m"
+      WAIT_FOR_UPLOADS: "true"
+      WAIT_FOR_DOWNLOADS: "true"
+      ACTIVITY_REGEX: ""
+      # Optional email notifications. Leave WEBHOOK_SECRET empty to disable.
+      WEBHOOK_SECRET: ""
+      SMTP_HOST: "smtp.gmail.com"
+      SMTP_PORT: "587"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      NOTIFY_EMAIL: ""
     networks: [backend]
 networks:
   backend:
     external: true
-    name: "${SLSKD_NETWORK:?Set SLSKD_NETWORK to the existing slskd network}"
+    name: "media_default" # Replace with the existing slskd network name
