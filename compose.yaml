@@ -10,6 +10,7 @@ services:
       TZ: "UTC"
       SLSKD_URL: "http://slskd:5030"
       SLSKD_API_KEY: "REPLACE_WITH_SLSKD_API_KEY"
+      STATUS_POLL_INTERVAL: "15m" # "0" disables scheduled login checks
       IDLE_TIMEOUT: "60m"
       WAIT_FOR_UPLOADS: "true"
       WAIT_FOR_DOWNLOADS: "true"

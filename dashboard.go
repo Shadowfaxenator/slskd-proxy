@@ -8,8 +8,7 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"sync"
-	"sync/atomic"
+
 	"time"
 )
 
@@ -24,46 +23,43 @@ type readings struct {
 }
 
 type dashboard struct {
-	viewers atomic.Int32
-	mu      sync.Mutex
 	sampled time.Time
 	values  readings
 }
 
-// Share upstream reads across tabs. No login, timer changes or background polling.
 func (g *gate) sample() readings {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.readPanel(false, false)
+}
+
+// Called under g.mu. Stream heartbeats only read the cache.
+func (g *gate) readPanel(force, stream bool) readings {
 	p := &g.panel
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if time.Since(p.sampled) < 15*time.Second {
+	if !force && !p.sampled.IsZero() && (stream || time.Since(p.sampled) < 15*time.Second) {
 		return p.values
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	v := readings{Connection: "Unavailable"}
-	var s status
-	if g.call(ctx, "GET", g.endpoint, &s) == nil {
-		switch {
-		case *s.IsLoggedIn:
-			v.Connection = "Online"
-			if n, e := g.activeCount(ctx, "uploads"); e == nil {
-				v.Uploads = &n
-			}
-			if n, e := g.activeCount(ctx, "downloads"); e == nil {
-				v.Downloads = &n
-			}
-		case s.IsConnected || s.IsConnecting || s.IsLoggingIn || s.IsTransitioning:
-			v.Connection = "Connecting"
-		default:
-			v.Connection = "Offline"
+	v := readings{Connection: g.checkSession()}
+	if v.Connection == "Online" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if n, e := g.activeCount(ctx, "uploads"); e == nil {
+			v.Uploads = &n
+		}
+		if n, e := g.activeCount(ctx, "downloads"); e == nil {
+			v.Downloads = &n
 		}
 	}
 	p.values = v
 	p.sampled = time.Now()
+	if force {
+		g.notifyDashboard()
+	}
 	return v
 }
 
 type snapshot struct {
+	CheckedAt time.Time
 	dailyView
 	Mode                   string
 	History                []decision
@@ -94,7 +90,7 @@ func (g *gate) dashboardHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/proxy/events":
 		g.stream(w, r)
 	case "/proxy/status":
-		v, _ := g.snapshot(false)
+		v, _ := g.snapshotWithRefresh(false, r.URL.Query().Get("refresh") == "1")
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(v)
 	default:
@@ -134,10 +130,8 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 		}
 		g.mu.Unlock()
 	}
-	g.panel.mu.Lock()
-	g.panel.sampled = time.Time{}
-	g.panel.mu.Unlock()
 	g.mu.Lock()
+	g.panel.sampled = time.Time{}
 	g.notifyDashboard()
 	g.mu.Unlock()
 	if err != nil {
@@ -149,13 +143,12 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *gate) snapshot(subscribe bool) (snapshot, <-chan struct{}) {
-	v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.mode == "smart" || g.mode == "custom", Mode: g.mode, HistoryLimit: g.limit}
+	return g.snapshotWithRefresh(subscribe, false)
+}
+func (g *gate) snapshotWithRefresh(subscribe, force bool) (snapshot, <-chan struct{}) {
 	g.mu.Lock()
-	// A dashboard sample can discover an external login before the next poll.
-	// Verify under the session lock instead of trusting a cached reading.
-	if v.Connection == "Online" && g.deadline.IsZero() {
-		g.checkSession()
-	}
+	readings := g.readPanel(force, subscribe)
+	v := snapshot{readings: readings, CheckedAt: g.panel.sampled, Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.mode == "smart" || g.mode == "custom", Mode: g.mode, HistoryLimit: g.limit}
 	g.policy.mu.Lock()
 	v.History = slices.Clone(g.history)
 	g.policy.mu.Unlock()
@@ -192,13 +185,14 @@ func (g *gate) stream(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "HEAD" {
 		return
 	}
-	g.panel.viewers.Add(1)
-	defer g.panel.viewers.Add(-1)
+
 	ctrl := http.NewResponseController(w)
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
+	first := true
 	for {
-		v, changed := g.snapshot(true)
+		v, changed := g.snapshotWithRefresh(true, first)
+		first = false
 		payload, err := json.Marshal(v)
 		if err != nil {
 			return

@@ -66,7 +66,7 @@ async function refresh(){
  if(busy||acting)return
  busy=true;buttons();el('refresh').disabled=true
  try{
- const res=await fetch('/proxy/status',{cache:'no-store',signal:AbortSignal.timeout(40000)})
+ const res=await fetch('/proxy/status?refresh=1',{cache:'no-store',signal:AbortSignal.timeout(40000)})
  if(!res.ok)throw Error()
  render(await res.json())
  }catch{
@@ -108,7 +108,7 @@ function render(value){
  set('up',data.Uploads??'—');set('down',data.Downloads??'—')
  for(const [id,on] of [['wu',data.WaitUploads],['wd',data.WaitDownloads]])set(id,on?'Delays disconnect':'Ignored at expiry')
  set('idle',duration(data.Idle));set('filter',data.Mode);renderEvents(data)
- set('fresh','Updated '+new Date().toLocaleTimeString()+'')
+ set('fresh','Transfers checked '+new Date(data.CheckedAt).toLocaleTimeString())
  tick()
 }
 function buttons(){

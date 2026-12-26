@@ -26,7 +26,7 @@ type pmEvent struct {
 }
 
 type emailHook struct {
-	events chan<- struct{}
+	events chan<- string
 	secret string
 	send   func(pmEvent) error
 	mu     sync.Mutex
@@ -95,7 +95,7 @@ func (h *emailHook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch envelope.Type {
 	case "SoulseekClientConnected", "SoulseekClientDisconnected":
 		select {
-		case h.events <- struct{}{}:
+		case h.events <- envelope.Type:
 		default:
 		}
 		w.WriteHeader(204)

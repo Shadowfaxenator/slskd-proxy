@@ -17,7 +17,8 @@ import (
 )
 
 type gate struct {
-	sessionEvents chan struct{}
+	pollInterval  time.Duration
+	sessionEvents chan string
 	daily         dailyStats
 	policy
 	changed chan struct{}
@@ -96,9 +97,7 @@ func (g *gate) ensure(parent context.Context, by activity) error {
 		}
 		if *s.IsLoggedIn {
 			if sent {
-				g.panel.mu.Lock()
 				g.panel.sampled = time.Time{}
-				g.panel.mu.Unlock()
 			}
 			g.reason = ""
 			g.resetIdle(by)
@@ -175,9 +174,7 @@ func (g *gate) expire() {
 	}
 	g.reason = ""
 	g.deadline = time.Time{}
-	g.panel.mu.Lock()
 	g.panel.sampled = time.Time{}
-	g.panel.mu.Unlock()
 	g.notifyDashboard()
 	log.Print("idle timeout: disconnected")
 }
@@ -241,7 +238,11 @@ func main() {
 			p.Out.Header.Del("If-Modified-Since")
 		}
 	}}
-	g.sessionEvents = make(chan struct{}, 1)
+	g.pollInterval, err = time.ParseDuration(env("STATUS_POLL_INTERVAL", "15m"))
+	if err != nil || g.pollInterval < 0 {
+		log.Fatal("invalid STATUS_POLL_INTERVAL")
+	}
+	g.sessionEvents = make(chan string, 1)
 	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: withEmail(g), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	if zone := os.Getenv("TZ"); zone != "" {
 		loc, err := time.LoadLocation(zone)

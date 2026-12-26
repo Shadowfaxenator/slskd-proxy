@@ -16,13 +16,17 @@ Recent requests group matching methods, route categories and decisions with a co
 
 ## Connection time
 
-**Connected today** and **Daily average** measure real Soulseek login time, even with the dashboard closed. The average includes observed days in the last 30 calendar days, including partial days and zero-use days. Tracking starts on upgrade. Status checks never wake Soulseek. Gaps over 75 seconds are excluded.
+**Connected today** and **Daily average** measure real Soulseek login time, even with the dashboard closed. The average includes observed days in the last 30 calendar days, including partial days and zero-use days. Tracking starts on upgrade. Status checks never wake Soulseek. Totals accrue from the last verified login state until a change is detected. Missed webhooks can skew the estimate. Time while the proxy is stopped is excluded.
 
 The Compose volume `proxy_stats:/stats` saves daily totals every five minutes and on login state changes. Keep this volume when recreating the container. Choose your timezone before starting.
 
 ## Connection rules
 
-The proxy checks login status at startup, every 2 seconds while a live dashboard is open, and every 30 seconds otherwise. An online session without a timer gets the full idle timeout from detection. External logout clears the timer. Checks never extend a running timer. Activity sent directly to slskd cannot reset it. Active transfer protection still applies.
+The proxy verifies login at startup, on connection webhooks and every 15 minutes as a fallback. Set `STATUS_POLL_INTERVAL: "0"` to disable scheduled status checks. With no fallback, missed external changes can go undetected until the next event or manual refresh.
+
+Opening the dashboard or pressing **Refresh** checks login and transfers once. Live updates reuse cached data. Use Refresh for current transfer counts. Active requests and idle expiry still perform their required checks.
+
+An online session without a timer gets the full idle timeout from detection. External logout clears the timer. Checks never extend a running timer. Activity sent directly to slskd cannot reset it. Active transfer protection still applies.
 
 **Smart mode** forwards all requests. Opening the UI, polling status, viewing history, rescanning shares and reconnecting WebSockets leave the timer alone. In smart mode, successful proxied GETs to `/api/v0/server` and `/api/v0/application` report connected and logged in so clients can submit searches while offline. The dashboard, direct slskd API and WebSocket events show real status. Errors pass through. If slskd disables search while offline, press **Connect** on the dashboard first. API clients can submit searches directly.
 
@@ -62,6 +66,7 @@ Set these under `environment` in Compose. Email alerts require a slskd `PrivateM
 | `TZ` | `UTC` | Calendar day timezone, e.g. `Asia/Nicosia`. |
 | `STATS_FILE` | `/stats/daily.json` | Daily totals file. Empty disables persistence. |
 | `LISTEN` | `:8080` | Address and port inside the container. |
+| `STATUS_POLL_INTERVAL` | `15m` | Fallback login check interval. Use `0` for no scheduled checks. |
 | `IDLE_TIMEOUT` | `60m` | Time since the last matching request before disconnect checks begin. |
 | `WAIT_FOR_UPLOADS` | `true` | Wait for active uploads before automatic disconnect. |
 | `WAIT_FOR_DOWNLOADS` | `true` | Wait for active downloads before automatic disconnect. |

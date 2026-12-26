@@ -35,12 +35,12 @@ func TestDailyTotals(t *testing.T) {
 	}
 	resumed.observe(next, true)
 	resumed.observe(next.Add(time.Hour), false)
-	if resumed.view(next).TodayMS != 0 {
-		t.Fatal("counted missing samples")
+	if resumed.view(next.Add(time.Hour)).TodayMS != 3600000 {
+		t.Fatal("lost long session")
 	}
 	later := start.AddDate(0, 0, 30)
 	resumed.observe(later, false)
-	if resumed.view(later).DaysObserved != 3 {
+	if resumed.view(later).DaysObserved != 30 {
 		t.Fatal("rolling window")
 	}
 }

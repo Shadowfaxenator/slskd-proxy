@@ -29,7 +29,7 @@ func TestSessionEvents(t *testing.T) {
 		fmt.Fprint(w, "[]")
 	}))
 	defer srv.Close()
-	g := &gate{endpoint: srv.URL + "/server", idle: time.Hour, sessionEvents: make(chan struct{}, 1)}
+	g := &gate{endpoint: srv.URL + "/server", idle: time.Hour, sessionEvents: make(chan string, 1)}
 	handler := withEmail(g)
 	send := func(kind, key string, want int) {
 		r := httptest.NewRequest("POST", hookPath, strings.NewReader(fmt.Sprintf(`{"type":%q,"message":"reason"}`, kind)))

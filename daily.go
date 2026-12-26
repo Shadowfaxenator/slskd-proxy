@@ -43,11 +43,23 @@ func (d *dailyStats) load(path string) {
 	}
 }
 
-// Credit the previous observed state up to this sample. Never extrapolate
-// over a restart or extended loss of contact with the server.
+// Accumulate elapsed time between confirmed transitions. A local checkpoint
+// advances a running session without network requests or crediting downtime.
 func (d *dailyStats) observe(now time.Time, online bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.advance(now, online)
+}
+
+func (d *dailyStats) checkpoint(now time.Time) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if !d.last.IsZero() {
+		d.advance(now, d.online)
+	}
+}
+
+func (d *dailyStats) advance(now time.Time, online bool) {
 	if now.Before(d.last) {
 		return
 	}
@@ -55,25 +67,38 @@ func (d *dailyStats) observe(now time.Time, online bool) {
 		d.days = make(map[string]time.Duration)
 	}
 	day := now.Format(time.DateOnly)
+	cutoff := now.AddDate(0, 0, -29)
+	first := time.Date(cutoff.Year(), cutoff.Month(), cutoff.Day(), 0, 0, 0, 0, now.Location())
+	if !d.last.IsZero() {
+		start := d.last
+		if start.Before(first) {
+			start = first
+		}
+		for start.Before(now) {
+			next := time.Date(start.Year(), start.Month(), start.Day()+1, 0, 0, 0, 0, start.Location())
+			if next.After(now) || !next.After(start) {
+				next = now
+			}
+			key := start.Format(time.DateOnly)
+			if d.online {
+				d.days[key] += next.Sub(start)
+				d.dirty = true
+			} else if _, ok := d.days[key]; !ok {
+				d.days[key] = 0
+				d.dirty = true
+			}
+			start = next
+		}
+	}
 	if _, ok := d.days[day]; !ok {
 		d.days[day] = 0
 		d.dirty = true
-		cutoff := now.AddDate(0, 0, -29).Format(time.DateOnly)
+		oldest := first.Format(time.DateOnly)
 		for date := range d.days {
-			if date < cutoff || date > day {
+			if date < oldest || date > day {
 				delete(d.days, date)
 			}
 		}
-	}
-	if d.online && now.Sub(d.last) <= 75*time.Second {
-		start := d.last
-		if start.Format(time.DateOnly) != day {
-			midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-			d.days[start.Format(time.DateOnly)] += midnight.Sub(start)
-			start = midnight
-		}
-		d.days[day] += now.Sub(start)
-		d.dirty = true
 	}
 	changed := online != d.online
 	d.last, d.online = now, online
@@ -96,6 +121,9 @@ func (d *dailyStats) observe(now time.Time, online bool) {
 func (d *dailyStats) view(now time.Time) dailyView {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if !d.last.IsZero() {
+		d.advance(now, d.online)
+	}
 	v := dailyView{TimeZone: now.Location().String()}
 	day := now.Format(time.DateOnly)
 	cutoff := now.AddDate(0, 0, -29).Format(time.DateOnly)
@@ -116,34 +144,43 @@ func (d *dailyStats) view(now time.Time) dailyView {
 	return v
 }
 
-// One shared monitor for all dashboards. A connection event may precede
-// authentication, so check again briefly without trusting the event payload.
+// A nil fallback channel disables periodic network checks.
 func (g *gate) monitorSession(ctx context.Context) {
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
+	var fallback <-chan time.Time
+	if g.pollInterval > 0 {
+		ticker := time.NewTicker(g.pollInterval)
+		defer ticker.Stop()
+		fallback = ticker.C
+	}
+	save := time.NewTicker(5 * time.Minute)
+	defer save.Stop()
 	var retry <-chan time.Time
+	target := ""
 	remaining := 0
-	ticks := 0
 	g.refreshSession()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-g.sessionEvents:
+		case <-save.C:
+			g.daily.checkpoint(time.Now())
+			continue
+		case event := <-g.sessionEvents:
+			target = "Offline"
+			if event == "SoulseekClientConnected" {
+				target = "Online"
+			}
 			remaining = 4
 		case <-retry:
 			remaining--
-		case <-ticker.C:
-			ticks++
-			if retry != nil || (ticks < 15 && g.panel.viewers.Load() == 0) {
-				continue
-			}
+		case <-fallback:
 		}
-		ticks = 0
-		g.refreshSession()
+		state := g.refreshSession()
 		retry = nil
-		if remaining > 0 {
+		if remaining > 0 && state != target {
 			retry = time.After(500 * time.Millisecond)
+		} else {
+			remaining = 0
 		}
 	}
 }
@@ -153,12 +190,12 @@ func (g *gate) refreshSession() string {
 	defer g.mu.Unlock()
 	state := g.checkSession()
 	p := &g.panel
-	p.mu.Lock()
+
 	if !p.sampled.IsZero() && p.values.Connection != state {
 		p.sampled = time.Time{}
 		g.notifyDashboard()
 	}
-	p.mu.Unlock()
+
 	return state
 }
 
@@ -196,9 +233,7 @@ func (g *gate) checkSession() string {
 		g.reason = ""
 		g.record(activity{Action: "Logout detected"}, "Timer stopped")
 	}
-	g.panel.mu.Lock()
 	g.panel.sampled = time.Time{}
-	g.panel.mu.Unlock()
 	g.notifyDashboard()
 	return state
 }

@@ -153,9 +153,7 @@ func (g *gate) serverResponse(resp *http.Response) error {
 		g.daily.observe(time.Now(), false)
 		g.record(by, "Disconnected")
 	}
-	g.panel.mu.Lock()
 	g.panel.sampled = time.Time{}
-	g.panel.mu.Unlock()
 	g.notifyDashboard()
 	return nil
 }
