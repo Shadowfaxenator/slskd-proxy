@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+)
+
+type gate struct {
+	mu            sync.Mutex
+	endpoint, key string
+	idle          time.Duration
+	timer         *time.Timer
+	deadline      time.Time
+	match         *regexp.Regexp
+	next          http.Handler
+}
+
+var control = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+type status struct {
+	IsLoggedIn                                              *bool
+	IsConnected, IsConnecting, IsLoggingIn, IsTransitioning bool
+}
+
+func (g *gate) call(ctx context.Context, method string, out *status) error {
+	var body io.Reader
+	if method == "DELETE" {
+		body = strings.NewReader(`""`)
+	}
+	r, err := http.NewRequestWithContext(ctx, method, g.endpoint, body)
+	if err != nil {
+		return err
+	}
+	r.Header.Set("X-API-Key", g.key)
+	if body != nil {
+		r.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := control.Do(r)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("%s server: %s", method, resp.Status)
+	}
+	if out != nil {
+		if err = json.NewDecoder(resp.Body).Decode(out); err != nil {
+			return err
+		}
+		if out.IsLoggedIn == nil {
+			return fmt.Errorf("missing isLoggedIn")
+		}
+	}
+	_, err = io.Copy(io.Discard, resp.Body)
+	return err
+}
+
+// Serialize transitions only. Never hold the lock while proxying traffic.
+func (g *gate) ensure(parent context.Context) error {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	sent := false
+	for {
+		var s status
+		if err := g.call(ctx, "GET", &s); err != nil {
+			return err
+		}
+		if *s.IsLoggedIn {
+			g.arm(g.idle)
+			return nil
+		}
+		if !sent && !s.IsConnected && !s.IsConnecting && !s.IsLoggingIn && !s.IsTransitioning {
+			g.arm(g.idle) // A cancelled PUT may still complete upstream.
+			if err := g.call(ctx, "PUT", nil); err != nil {
+				return err
+			}
+			sent = true
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}
+
+func (g *gate) arm(d time.Duration) {
+	g.deadline = time.Now().Add(d)
+	if g.timer == nil {
+		g.timer = time.AfterFunc(d, g.expire)
+	} else {
+		g.timer.Reset(d)
+	}
+}
+func (g *gate) expire() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.deadline.IsZero() || time.Now().Before(g.deadline) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := g.call(ctx, "DELETE", nil); err != nil {
+		log.Printf("disconnect failed: %v, retrying in 30s", err)
+		g.arm(30 * time.Second)
+		return
+	}
+	g.deadline = time.Time{}
+	log.Print("idle timeout: disconnected")
+}
+
+func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if g.match == nil || g.match.MatchString(r.Method+" "+r.URL.Path) {
+		if err := g.ensure(r.Context()); err != nil {
+			log.Printf("login check: %v", err)
+			http.Error(w, "slskd login unavailable", http.StatusBadGateway)
+			return
+		}
+	}
+	g.next.ServeHTTP(w, r)
+}
+func env(k, d string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return d
+}
+func main() {
+	u, err := url.Parse(env("SLSKD_URL", "http://127.0.0.1:5030"))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		log.Fatal("invalid SLSKD_URL")
+	}
+	idle, err := time.ParseDuration(env("IDLE_TIMEOUT", "30m"))
+	if err != nil || idle <= 0 {
+		log.Fatal("invalid IDLE_TIMEOUT")
+	}
+	g := &gate{endpoint: strings.TrimRight(u.String(), "/") + "/api/v0/server", key: os.Getenv("SLSKD_API_KEY"), idle: idle}
+	if g.key == "" {
+		log.Fatal("set SLSKD_API_KEY")
+	}
+	if pattern := os.Getenv("ACTIVITY_REGEX"); pattern != "" {
+		g.match, err = regexp.Compile(pattern)
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+	g.next = &httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
+		p.SetURL(u)
+		p.SetXForwarded()
+	}}
+	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: g, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
+	log.Print("listening on ", s.Addr)
+	log.Fatal(s.ListenAndServe())
+}
