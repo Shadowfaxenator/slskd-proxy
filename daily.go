@@ -116,29 +116,66 @@ func (d *dailyStats) view(now time.Time) dailyView {
 	return v
 }
 
-func (g *gate) monitorSession() {
-	ticker := time.NewTicker(30 * time.Second)
+// One shared monitor for all dashboards. A connection event may precede
+// authentication, so check again briefly without trusting the event payload.
+func (g *gate) monitorSession(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	var retry <-chan time.Time
+	remaining := 0
+	ticks := 0
+	g.refreshSession()
 	for {
-		g.mu.Lock()
-		g.checkSession()
-		g.mu.Unlock()
-		<-ticker.C
+		select {
+		case <-ctx.Done():
+			return
+		case <-g.sessionEvents:
+			remaining = 4
+		case <-retry:
+			remaining--
+		case <-ticker.C:
+			ticks++
+			if retry != nil || (ticks < 15 && g.panel.viewers.Load() == 0) {
+				continue
+			}
+		}
+		ticks = 0
+		g.refreshSession()
+		retry = nil
+		if remaining > 0 {
+			retry = time.After(500 * time.Millisecond)
+		}
 	}
+}
+
+func (g *gate) refreshSession() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	state := g.checkSession()
+	p := &g.panel
+	p.mu.Lock()
+	if !p.sampled.IsZero() && p.values.Connection != state {
+		p.sampled = time.Time{}
+		g.notifyDashboard()
+	}
+	p.mu.Unlock()
+	return state
 }
 
 // Caller holds g.mu so only a fresh, real login state can change the timer.
 // Repeated observations must leave existing idle and transfer deadlines alone.
-func (g *gate) checkSession() {
+func (g *gate) checkSession() string {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	var s status
 	if g.call(ctx, http.MethodGet, g.endpoint, &s) != nil {
-		return
+		return "Unavailable"
 	}
+	state := "Offline"
 	if *s.IsLoggedIn {
+		state = "Online"
 		if !g.deadline.IsZero() {
-			return
+			return state
 		}
 		by := activity{At: time.Now(), Action: "Existing login detected"}
 		g.connection = &by
@@ -146,8 +183,11 @@ func (g *gate) checkSession() {
 		g.resetIdle(by)
 		g.record(by, "Timer started")
 	} else {
-		if g.deadline.IsZero() || s.IsConnected || s.IsConnecting || s.IsLoggingIn || s.IsTransitioning {
-			return
+		if s.IsConnected || s.IsConnecting || s.IsLoggingIn || s.IsTransitioning {
+			return "Connecting"
+		}
+		if g.deadline.IsZero() {
+			return state
 		}
 		if g.timer != nil {
 			g.timer.Stop()
@@ -160,4 +200,5 @@ func (g *gate) checkSession() {
 	g.panel.sampled = time.Time{}
 	g.panel.mu.Unlock()
 	g.notifyDashboard()
+	return state
 }

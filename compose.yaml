@@ -22,7 +22,7 @@ services:
       WAKE_ON_MESSAGE: "true"
       ACTIVITY_HISTORY_SIZE: "50"
       ACTIVITY_REGEX: ""
-      # Optional email notifications. Leave WEBHOOK_SECRET empty to disable.
+      # Optional connection and email webhooks. Leave WEBHOOK_SECRET empty to disable.
       WEBHOOK_SECRET: ""
       SMTP_HOST: "smtp.gmail.com"
       SMTP_PORT: "587"

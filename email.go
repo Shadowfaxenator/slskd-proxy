@@ -26,6 +26,7 @@ type pmEvent struct {
 }
 
 type emailHook struct {
+	events chan<- struct{}
 	secret string
 	send   func(pmEvent) error
 	mu     sync.Mutex
@@ -38,15 +39,24 @@ func withEmail(next http.Handler) http.Handler {
 	var hook *emailHook
 	if secret != "" {
 		cfg := smtpConfig{env("SMTP_HOST", "smtp.gmail.com"), env("SMTP_PORT", "587"), os.Getenv("SMTP_USERNAME"), os.Getenv("SMTP_PASSWORD"), os.Getenv("NOTIFY_EMAIL")}
-		if len(secret) < 32 || strings.TrimSpace(secret) != secret || secret == os.Getenv("SLSKD_API_KEY") || cfg.password == "" {
-			log.Fatal("set a separate WEBHOOK_SECRET (32+ characters) and SMTP_PASSWORD")
+		if len(secret) < 32 || strings.TrimSpace(secret) != secret || secret == os.Getenv("SLSKD_API_KEY") {
+			log.Fatal("set a separate WEBHOOK_SECRET (32+ characters)")
 		}
-		for _, addr := range []string{cfg.from, cfg.to} {
-			if a, err := mail.ParseAddress(addr); err != nil || a.Address != addr || strings.ContainsAny(addr, "\r\n") {
-				log.Fatal("SMTP_USERNAME and NOTIFY_EMAIL must be plain email addresses")
+		hook = &emailHook{secret: secret, seen: make(map[string]bool)}
+		if g, ok := next.(*gate); ok {
+			hook.events = g.sessionEvents
+		}
+		if cfg.from != "" || cfg.to != "" || cfg.password != "" {
+			if cfg.password == "" {
+				log.Fatal("set SMTP_PASSWORD for email alerts")
 			}
+			for _, addr := range []string{cfg.from, cfg.to} {
+				if a, err := mail.ParseAddress(addr); err != nil || a.Address != addr || strings.ContainsAny(addr, "\r\n") {
+					log.Fatal("SMTP_USERNAME and NOTIFY_EMAIL must be plain email addresses")
+				}
+			}
+			hook.send = cfg.send
 		}
-		hook = &emailHook{secret: secret, send: cfg.send, seen: make(map[string]bool)}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == hookPath {
@@ -72,9 +82,35 @@ func (h *emailHook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
 		return
 	}
-	var e pmEvent
+	var envelope struct {
+		Type          string
+		Message       json.RawMessage
+		ID, Timestamp string
+	}
 	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 128<<10))
-	if d.Decode(&e) != nil || d.Decode(new(any)) != io.EOF || e.Type != "PrivateMessageReceived" || e.ID == "" || len(e.ID) > 128 || e.Message.Username == "" || e.Message.Message == "" {
+	if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF {
+		w.WriteHeader(400)
+		return
+	}
+	switch envelope.Type {
+	case "SoulseekClientConnected", "SoulseekClientDisconnected":
+		select {
+		case h.events <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(204)
+		return
+	case "PrivateMessageReceived":
+		if h.send == nil {
+			w.WriteHeader(404)
+			return
+		}
+	default:
+		w.WriteHeader(400)
+		return
+	}
+	e := pmEvent{ID: envelope.ID, Timestamp: envelope.Timestamp, Type: envelope.Type}
+	if json.Unmarshal(envelope.Message, &e.Message) != nil || e.ID == "" || len(e.ID) > 128 || e.Message.Username == "" || e.Message.Message == "" {
 		w.WriteHeader(400)
 		return
 	}

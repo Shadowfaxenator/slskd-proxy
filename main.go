@@ -17,7 +17,8 @@ import (
 )
 
 type gate struct {
-	daily dailyStats
+	sessionEvents chan struct{}
+	daily         dailyStats
 	policy
 	changed chan struct{}
 
@@ -240,6 +241,7 @@ func main() {
 			p.Out.Header.Del("If-Modified-Since")
 		}
 	}}
+	g.sessionEvents = make(chan struct{}, 1)
 	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: withEmail(g), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	if zone := os.Getenv("TZ"); zone != "" {
 		loc, err := time.LoadLocation(zone)
@@ -249,7 +251,7 @@ func main() {
 		time.Local = loc
 	}
 	g.daily.load(os.Getenv("STATS_FILE"))
-	go g.monitorSession()
+	go g.monitorSession(context.Background())
 	log.Print("listening on ", s.Addr)
 	log.Fatal(s.ListenAndServe())
 }

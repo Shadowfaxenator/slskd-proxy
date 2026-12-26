@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -23,6 +24,7 @@ type readings struct {
 }
 
 type dashboard struct {
+	viewers atomic.Int32
 	mu      sync.Mutex
 	sampled time.Time
 	values  readings
@@ -190,6 +192,8 @@ func (g *gate) stream(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "HEAD" {
 		return
 	}
+	g.panel.viewers.Add(1)
+	defer g.panel.viewers.Add(-1)
 	ctrl := http.NewResponseController(w)
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()

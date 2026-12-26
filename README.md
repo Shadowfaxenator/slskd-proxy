@@ -16,13 +16,13 @@ Recent requests group matching methods, route categories and decisions with a co
 
 ## Connection time
 
-**Connected today** and **Daily average** measure real Soulseek login time, even with the dashboard closed. The average includes observed days in the last 30 calendar days, including partial days and zero-use days. Tracking starts on upgrade. The proxy checks status every 30 seconds without waking Soulseek. Gaps over 75 seconds are excluded.
+**Connected today** and **Daily average** measure real Soulseek login time, even with the dashboard closed. The average includes observed days in the last 30 calendar days, including partial days and zero-use days. Tracking starts on upgrade. Status checks never wake Soulseek. Gaps over 75 seconds are excluded.
 
 The Compose volume `proxy_stats:/stats` saves daily totals every five minutes and on login state changes. Keep this volume when recreating the container. Choose your timezone before starting.
 
 ## Connection rules
 
-The proxy checks for an existing Soulseek login at startup and every 30 seconds, even with the dashboard closed. An online session without a timer gets the full idle timeout from detection. External logout clears the timer. Checks never extend a running timer. Activity sent directly to slskd cannot reset it. Active transfer protection still applies.
+The proxy checks login status at startup, every 2 seconds while a live dashboard is open, and every 30 seconds otherwise. An online session without a timer gets the full idle timeout from detection. External logout clears the timer. Checks never extend a running timer. Activity sent directly to slskd cannot reset it. Active transfer protection still applies.
 
 **Smart mode** forwards all requests. Opening the UI, polling status, viewing history, rescanning shares and reconnecting WebSockets leave the timer alone. In smart mode, successful proxied GETs to `/api/v0/server` and `/api/v0/application` report connected and logged in so clients can submit searches while offline. The dashboard, direct slskd API and WebSocket events show real status. Errors pass through. If slskd disables search while offline, press **Connect** on the dashboard first. API clients can submit searches directly.
 
@@ -32,6 +32,24 @@ The proxy checks for an existing Soulseek login at startup and every 30 seconds,
 - `custom` uses `ACTIVITY_REGEX`. An existing nonempty regex without an explicit mode keeps this behavior.
 
 Explicit connect and disconnect commands work in every mode. Passive means forwarded without automatic login. The in-memory history omits query strings, raw headers and request bodies.
+
+## Optional instant updates
+
+Add these events to your existing slskd webhook or merge this into slskd.yml. Match the proxy’s `WEBHOOK_SECRET`. Connection events trigger immediate status verification even with the dashboard closed. SMTP is optional. Keep `PrivateMessageReceived` in the same list if using email alerts.
+
+```yaml
+integrations:
+  webhooks:
+    proxy:
+      on:
+        - SoulseekClientConnected
+        - SoulseekClientDisconnected
+      call:
+        url: http://proxy:8080/hooks/slskd
+        headers:
+          - name: X-Webhook-Secret
+            value: "replace-with-your-existing-webhook-secret"
+```
 
 ## Environment variables
 
@@ -56,7 +74,7 @@ Set these under `environment` in Compose. Email alerts require a slskd `PrivateM
 | `WAKE_ON_MESSAGE` | `true` | Send private or room messages or join a room. |
 | `ACTIVITY_HISTORY_SIZE` | `50` | Request groups to retain (0–500). Zero disables history. |
 | `ACTIVITY_REGEX` | Empty | Required in custom mode. Go regex matching `METHOD /path`. |
-| `WEBHOOK_SECRET` | Empty | Match slskd’s `X-Webhook-Secret` header. Use a separate 32+ character secret. Empty disables email. |
+| `WEBHOOK_SECRET` | Empty | Match slskd’s `X-Webhook-Secret` header. Use a separate 32+ character secret. Empty disables all webhooks. |
 | `SMTP_HOST` | `smtp.gmail.com` | Outgoing mail server. |
 | `SMTP_PORT` | `587` | Uses STARTTLS except on port `465`, which uses implicit TLS. |
 | `SMTP_USERNAME` | Empty | Email login and sender address. |
