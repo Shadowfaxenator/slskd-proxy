@@ -1,0 +1,16 @@
+services:
+  proxy:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SLSKD_URL: "${SLSKD_URL:-http://slskd:5030}"
+      SLSKD_API_KEY: "${SLSKD_API_KEY:?Set SLSKD_API_KEY}"
+      IDLE_TIMEOUT: "${IDLE_TIMEOUT:-30m}"
+      ACTIVITY_REGEX: "${ACTIVITY_REGEX:-}"
+    networks: [backend]
+networks:
+  backend:
+    external: true
+    name: "${SLSKD_NETWORK:?Set SLSKD_NETWORK to the existing slskd network}"
