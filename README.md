@@ -54,3 +54,53 @@ The Go regex matches METHOD plus path without query. Other traffic passes
 through unchanged, even offline. Include the home page if the UI disables
 search while offline. Adjust for your actual browser paths. Recreate the
 container after changing .env with docker compose up -d.
+
+## Optional private-message email alerts
+
+The proxy handles POST /hooks/slskd locally, without connecting to Soulseek
+or resetting the idle timer. It sends the sender, timestamp and full message
+to one fixed mailbox. Your mail provider will receive this content.
+
+Generate a separate secret with `openssl rand -hex 32`. Add these lines to
+the proxy's private .env file, replacing all placeholders. Keep both config
+files out of version control. The sender must be an email address.
+
+```dotenv
+WEBHOOK_SECRET=replace_with_generated_secret
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=sender@gmail.com
+SMTP_PASSWORD=replace_with_app_password
+NOTIFY_EMAIL=recipient@example.com
+```
+
+For Gmail use an app password if available on your account. Other providers
+must support SMTP AUTH PLAIN over verified TLS. Port 465 uses implicit TLS.
+Other ports require STARTTLS. Leave WEBHOOK_SECRET unset to disable the endpoint.
+Run `docker compose up -d --build` after updating the proxy.
+
+Merge this into slskd.yml and restart slskd. Use the same literal secret in
+both places. The hostname proxy assumes the shared Docker network in compose.yaml.
+Use HTTPS if the webhook crosses an untrusted network.
+
+```yaml
+integrations:
+  webhooks:
+    email_pm:
+      on:
+        - PrivateMessageReceived
+      call:
+        url: http://proxy:8080/hooks/slskd
+        headers:
+          - name: X-Webhook-Secret
+            value: "replace_with_generated_secret"
+      timeout: 20000
+      retry:
+        attempts: 3
+```
+
+A successful SMTP handoff returns HTTP 204. HTTP 401 means a secret mismatch,
+400 means an invalid event, and 502 means SMTP delivery failed. A duplicate
+in progress returns 503. The last 1,024 successful event IDs are remembered
+in memory only. Retries after a restart or an ambiguous SMTP failure can
+produce duplicates. Only messages received by slskd can trigger alerts.

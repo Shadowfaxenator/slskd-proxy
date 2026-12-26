@@ -161,7 +161,7 @@ func main() {
 		p.SetURL(u)
 		p.SetXForwarded()
 	}}
-	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: g, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
+	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: withEmail(g), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	log.Print("listening on ", s.Addr)
 	log.Fatal(s.ListenAndServe())
 }

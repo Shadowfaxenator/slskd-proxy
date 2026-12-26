@@ -9,6 +9,12 @@ services:
       SLSKD_API_KEY: "${SLSKD_API_KEY:?Set SLSKD_API_KEY}"
       IDLE_TIMEOUT: "${IDLE_TIMEOUT:-30m}"
       ACTIVITY_REGEX: "${ACTIVITY_REGEX:-}"
+      WEBHOOK_SECRET: "${WEBHOOK_SECRET:-}"
+      SMTP_HOST: "${SMTP_HOST:-smtp.gmail.com}"
+      SMTP_PORT: "${SMTP_PORT:-587}"
+      SMTP_USERNAME: "${SMTP_USERNAME:-}"
+      SMTP_PASSWORD: "${SMTP_PASSWORD:-}"
+      NOTIFY_EMAIL: "${NOTIFY_EMAIL:-}"
     networks: [backend]
 networks:
   backend:
