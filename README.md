@@ -7,24 +7,39 @@ to true in slskd.yml. The proxy does nothing until the first matching request.
 
 ## Docker Compose
 
-Paste [compose.yaml](compose.yaml) into TOS 7 Container Manager → Projects →
-Add → Create YAML File. All settings are inline. No separate environment file
-or local build is required for a published image.
+The image `ghcr.io/shadowfaxenator/slskd-proxy:latest` is public. You can
+pull it without a GitHub account, token or registry login. Configure the
+proxy directly in [compose.yaml](compose.yaml). No `.env` file or local
+build is required.
 
-1. For a private GHCR image, sign in to ghcr.io on the NAS with your GitHub
-   username and a classic personal access token with read:packages access.
-   Keep the registry token in the registry login settings.
-2. Replace media_default with the network slskd already uses. Set SLSKD_URL
-   to its internal address and replace SLSKD_API_KEY with its readwrite key.
-3. Validate and apply. Open http://NAS-IP:8080 and use your slskd login.
-   The port binds all interfaces. Restrict access to your trusted LAN.
-   Keep the populated YAML private. Container administrators can read these
-   values. Escape literal dollar signs in Compose values as $$.
+### TerraMaster TOS 7
 
-For CLI deployment use docker compose pull followed by docker compose up -d.
-The image workflow builds for Linux amd64 and arm64 on pushes to main,
-tagged latest and with the full commit SHA. To build locally instead,
-replace the image line with `build: .` in a checkout of this repository.
+1. Open **Container Manager → Projects → Add**. Choose a project name and
+   path, select **Create YAML File** and paste the contents of [compose.yaml](compose.yaml).
+2. Replace `media_default` with the Docker network used by slskd. Check
+   that `SLSKD_URL` points to slskd on that network. The default assumes
+   the service is named `slskd` and listens on port `5030`.
+3. Replace `REPLACE_WITH_SLSKD_API_KEY` with your slskd readwrite API key.
+   Leave `WEBHOOK_SECRET` empty to keep email alerts disabled.
+4. Validate the YAML and select **Apply**. Open `http://NAS-IP:8080`
+   using your NAS address and sign in with your slskd credentials.
+
+The published port binds to all interfaces. Restrict access to your trusted LAN.
+Keep your edited YAML private. Container administrators can read the credentials.
+Escape literal dollar signs in Compose values as `$$`.
+
+### Docker CLI
+
+From the directory containing your edited `compose.yaml`, run
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+Pushes to `main` publish Linux AMD64 and ARM64 images tagged with `latest`
+and the full commit SHA. To build locally, replace the `image` line with
+`build: .` in a checkout of this repository.
 
 ## Without Docker
 
