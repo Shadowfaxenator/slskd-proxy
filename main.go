@@ -17,17 +17,18 @@ import (
 )
 
 type gate struct {
-	last          time.Time
-	reason        string
-	panel         dashboard
-	waitFor       []string
-	mu            sync.Mutex
-	endpoint, key string
-	idle          time.Duration
-	timer         *time.Timer
-	deadline      time.Time
-	match         *regexp.Regexp
-	next          http.Handler
+	connection, reset *activity
+	last              time.Time
+	reason            string
+	panel             dashboard
+	waitFor           []string
+	mu                sync.Mutex
+	endpoint, key     string
+	idle              time.Duration
+	timer             *time.Timer
+	deadline          time.Time
+	match             *regexp.Regexp
+	next              http.Handler
 }
 
 var control = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -71,7 +72,7 @@ func (g *gate) call(ctx context.Context, method, endpoint string, out any) error
 }
 
 // Serialize transitions only. Never hold the lock while proxying traffic.
-func (g *gate) ensure(parent context.Context) error {
+func (g *gate) ensure(parent context.Context, by activity) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.last = time.Now()
@@ -85,12 +86,15 @@ func (g *gate) ensure(parent context.Context) error {
 		}
 		if *s.IsLoggedIn {
 			g.reason = ""
-			g.arm(g.idle)
+			g.resetIdle(by)
 			return nil
 		}
 		if !sent && !s.IsConnected && !s.IsConnecting && !s.IsLoggingIn && !s.IsTransitioning {
 			g.reason = ""
-			g.arm(g.idle) // A cancelled PUT may still complete upstream.
+			event := by
+			event.At = time.Now()
+			g.connection = &event
+			g.resetIdle(by) // A cancelled PUT may still complete upstream.
 			if err := g.call(ctx, "PUT", g.endpoint, nil); err != nil {
 				return err
 			}
@@ -102,6 +106,13 @@ func (g *gate) ensure(parent context.Context) error {
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// Automatic retry timers must preserve the last user activity.
+func (g *gate) resetIdle(by activity) {
+	by.At = time.Now()
+	g.reset = &by
+	g.arm(g.idle)
 }
 
 func (g *gate) arm(d time.Duration) {
@@ -149,7 +160,7 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if g.match == nil || g.match.MatchString(r.Method+" "+r.URL.Path) {
-		if err := g.ensure(r.Context()); err != nil {
+		if err := g.ensure(r.Context(), source(r)); err != nil {
 			log.Printf("login check: %v", err)
 			http.Error(w, "slskd login unavailable", http.StatusBadGateway)
 			return

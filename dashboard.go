@@ -61,6 +61,7 @@ func (g *gate) sample() readings {
 }
 
 type snapshot struct {
+	LastConnect, LastReset *activity
 	readings
 	Uptime, Idle, Remaining, Since       int64
 	Reason                               string
@@ -87,6 +88,7 @@ func (g *gate) dashboardHTTP(w http.ResponseWriter, r *http.Request) {
 		v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.match != nil}
 		g.mu.Lock()
 		v.Uptime = time.Since(started).Milliseconds()
+		v.LastConnect, v.LastReset = g.connection, g.reset
 		v.Reason = g.reason
 		if !g.deadline.IsZero() {
 			v.Remaining = max(0, time.Until(g.deadline).Milliseconds())
@@ -115,7 +117,7 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if action == "connect" {
-		err = g.ensure(r.Context())
+		err = g.ensure(r.Context(), source(r))
 	} else {
 		g.mu.Lock()
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
