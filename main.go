@@ -18,8 +18,8 @@ import (
 
 type gate struct {
 	policy
-	changed           chan struct{}
-	clientNames       map[string]string
+	changed chan struct{}
+
 	connection, reset *activity
 	last              time.Time
 	reason            string
@@ -185,10 +185,10 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !g.wake(r) {
-		g.record(g.namedSource(r), "Passive")
+		g.record(g.requestActivity(r), "Passive")
 	} else {
-		if err := g.ensure(r.Context(), g.namedSource(r)); err != nil {
-			g.record(g.namedSource(r), "Login failed")
+		if err := g.ensure(r.Context(), g.requestActivity(r)); err != nil {
+			g.record(g.requestActivity(r), "Login failed")
 			log.Printf("login check: %v", err)
 			http.Error(w, "slskd login unavailable", http.StatusBadGateway)
 			return
@@ -213,10 +213,6 @@ func main() {
 	}
 	g := &gate{endpoint: strings.TrimRight(u.String(), "/") + "/api/v0/server", key: os.Getenv("SLSKD_API_KEY"), idle: idle}
 	g.waitFor = transferChecks()
-	g.clientNames, err = parseClientNames(os.Getenv("CLIENT_NAMES"))
-	if err != nil {
-		log.Fatal(err)
-	}
 	if g.key == "" {
 		log.Fatal("set SLSKD_API_KEY")
 	}
@@ -232,6 +228,11 @@ func main() {
 	g.next = &httputil.ReverseProxy{ModifyResponse: g.serverResponse, Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(u)
 		p.SetXForwarded()
+		if g.compatPath(p.In) != "" {
+			p.Out.Header.Set("Accept-Encoding", "identity")
+			p.Out.Header.Del("If-None-Match")
+			p.Out.Header.Del("If-Modified-Since")
+		}
 	}}
 	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: withEmail(g), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	log.Print("listening on ", s.Addr)

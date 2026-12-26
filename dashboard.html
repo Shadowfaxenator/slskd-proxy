@@ -46,7 +46,7 @@ function tick(){
  set('uptime',duration(data.Uptime+elapsed))
 }
 function showSource(id,event){
- set(id,event?[event.Name,event.Client,event.Action].filter(Boolean).join(' · '):'None since startup')
+ set(id,event?event.Action:'None since startup')
  set(id+'Time',event?new Date(event.At).toLocaleString():'')
 }
 let stream
@@ -76,8 +76,8 @@ function renderEvents(value){
  const rows=(value.History||[]).slice().reverse().map(event=>{
   const row=document.createElement('div'),detail=document.createElement('div'),meta=document.createElement('small'),label=document.createElement('span')
   row.className='row'
-  detail.textContent=event.Name+' · '+event.Client
-  meta.textContent=new Date(event.At).toLocaleTimeString()+' · '+event.Action
+  detail.textContent=event.Action+(event.Count>1?' × '+event.Count:'')
+  meta.textContent=new Date(event.At).toLocaleTimeString()
   label.textContent=event.Decision
   if(event.Decision==='Passive')label.className='passive'
   if(event.WouldIgnore)meta.textContent+=' · Passive in smart mode'

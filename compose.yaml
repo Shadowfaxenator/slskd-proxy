@@ -10,8 +10,7 @@ services:
       IDLE_TIMEOUT: "60m"
       WAIT_FOR_UPLOADS: "true"
       WAIT_FOR_DOWNLOADS: "true"
-      # Optional public labels only, e.g. '{"172.18.0.5":"Music server"}'
-      CLIENT_NAMES: "{}"
+      REPORT_CONNECTED: "true"
       ACTIVITY_MODE: "smart"
       WAKE_ON_WEB_UI: "false"
       WAKE_ON_SEARCH: "true"

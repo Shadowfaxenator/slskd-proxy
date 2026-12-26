@@ -43,7 +43,7 @@ func TestSmartPolicy(t *testing.T) {
 	}
 	g.mode = "observe"
 	g.ui = false
-	if !g.wake(r) || !g.namedSource(r).WouldIgnore {
+	if !g.wake(r) || !g.requestActivity(r).WouldIgnore {
 		t.Fatal("observe")
 	}
 	g.mode = "all"

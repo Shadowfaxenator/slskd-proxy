@@ -12,13 +12,11 @@ Open `http://NAS-IP:8080/` for slskd or `/proxy/` for timers, transfers and **Co
 
 **Keep the dashboard on a trusted LAN.** Controls require no login. Disconnect can interrupt transfers. The next matching request reconnects. Live updates use server-sent events at `/proxy/events` and never reset the timer.
 
-The dashboard shows the last proxy connection request and idle timer reset with time, app name, direct client IP and request category. A reverse proxy or NAT may mask the original client. Restarting clears these records.
-
-App names are best-effort guesses from known User-Agent markers. Override them by direct IP with `CLIENT_NAMES: '{"172.18.0.5":"Music server"}'`. Labels are public. Never put secrets in them.
+Recent requests group matching methods, route categories and decisions with a count and latest timestamp. Counts reset on eviction or restart. Activity records contain no client IPs or app names.
 
 ## Connection rules
 
-**Smart mode** forwards all requests. Opening the UI, polling status, viewing history, rescanning shares and reconnecting WebSockets leave the timer alone. If slskd disables search while offline, press **Connect** on the dashboard first. API clients can submit searches directly.
+**Smart mode** forwards all requests. Opening the UI, polling status, viewing history, rescanning shares and reconnecting WebSockets leave the timer alone. In smart mode, successful proxied GETs to `/api/v0/server` and `/api/v0/application` report connected and logged in so clients can submit searches while offline. The dashboard, direct slskd API and WebSocket events show real status. Errors pass through. If slskd disables search while offline, press **Connect** on the dashboard first. API clients can submit searches directly.
 
 - `smart` (default) wakes and resets the timer only for enabled actions below.
 - `all` restores automatic login for every proxied request. Use it for clients that require an online status before searching.
@@ -39,14 +37,14 @@ Set these under `environment` in Compose. Email alerts require a slskd `PrivateM
 | `IDLE_TIMEOUT` | `60m` | Time since the last matching request before disconnect checks begin. |
 | `WAIT_FOR_UPLOADS` | `true` | Wait for active uploads before automatic disconnect. |
 | `WAIT_FOR_DOWNLOADS` | `true` | Wait for active downloads before automatic disconnect. |
-| `CLIENT_NAMES` | `{}` | JSON map of IP addresses to public dashboard labels (up to 32 characters). |
+| `REPORT_CONNECTED` | `true` | Compatibility status for smart mode. Set to `false` for actual status. |
 | `ACTIVITY_MODE` | `smart` | Connection rules above. |
 | `WAKE_ON_WEB_UI` | `false` | Browser navigation to `/` with `Sec-Fetch-Mode: navigate`. |
 | `WAKE_ON_SEARCH` | `true` | Submit a new search. |
 | `WAKE_ON_DOWNLOAD` | `true` | Queue individual or batch downloads. |
 | `WAKE_ON_BROWSE` | `true` | Browse a peer, request a directory or fetch peer info. |
 | `WAKE_ON_MESSAGE` | `true` | Send private or room messages or join a room. |
-| `ACTIVITY_HISTORY_SIZE` | `50` | Recent requests to retain (0–500). Zero disables history. |
+| `ACTIVITY_HISTORY_SIZE` | `50` | Request groups to retain (0–500). Zero disables history. |
 | `ACTIVITY_REGEX` | Empty | Required in custom mode. Go regex matching `METHOD /path`. |
 | `WEBHOOK_SECRET` | Empty | Match slskd’s `X-Webhook-Secret` header. Use a separate 32+ character secret. Empty disables email. |
 | `SMTP_HOST` | `smtp.gmail.com` | Outgoing mail server. |

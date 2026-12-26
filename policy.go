@@ -11,6 +11,7 @@ import (
 )
 
 type policy struct {
+	reportConnected                       bool
 	mode                                  string
 	ui, search, download, browse, message bool
 	limit                                 int
@@ -20,10 +21,16 @@ type policy struct {
 type decision struct {
 	activity
 	Decision string
+	Count    uint64
 }
 
 func (g *gate) configurePolicy() error {
 	p := &g.policy
+	enabled, err := strconv.ParseBool(env("REPORT_CONNECTED", "true"))
+	if err != nil {
+		return fmt.Errorf("invalid REPORT_CONNECTED")
+	}
+	p.reportConnected = enabled
 	p.mode = os.Getenv("ACTIVITY_MODE")
 	if p.mode == "" {
 		p.mode = "smart"
@@ -99,10 +106,21 @@ func (p *policy) record(a activity, label string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	a.At = time.Now()
-	if len(p.history) == p.limit {
-		p.history = p.history[1:]
+	entry := decision{activity: a, Decision: label, Count: 1}
+	for i, old := range p.history {
+		if old.Action == a.Action && old.Decision == label && old.WouldIgnore == a.WouldIgnore {
+			entry.Count += old.Count
+			copy(p.history[i:], p.history[i+1:])
+			p.history[len(p.history)-1] = entry
+			return
+		}
 	}
-	p.history = append(p.history, decision{a, label})
+	if len(p.history) == p.limit {
+		copy(p.history, p.history[1:])
+		p.history[len(p.history)-1] = entry
+		return
+	}
+	p.history = append(p.history, entry)
 }
 
 // Let slskd authenticate explicit server commands before tracking their outcome.
@@ -111,12 +129,15 @@ func serverCommand(r *http.Request) bool {
 }
 func (g *gate) serverResponse(resp *http.Response) error {
 	r := resp.Request
+	if path := g.compatPath(r); path != "" && resp.StatusCode == http.StatusOK {
+		return connectedResponse(resp, path)
+	}
 	if !serverCommand(r) || resp.StatusCode/100 != 2 {
 		return nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	by := g.namedSource(r)
+	by := g.requestActivity(r)
 	g.reason = ""
 	if r.Method == "PUT" {
 		by.At = time.Now()

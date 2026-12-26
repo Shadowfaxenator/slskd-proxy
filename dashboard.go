@@ -112,7 +112,7 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var err error
 	if action == "connect" {
-		err = g.ensure(r.Context(), g.namedSource(r))
+		err = g.ensure(r.Context(), g.requestActivity(r))
 	} else {
 		g.mu.Lock()
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -122,7 +122,7 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 			if g.timer != nil {
 				g.timer.Stop()
 			}
-			by := g.namedSource(r)
+			by := g.requestActivity(r)
 			by.Action = "Dashboard disconnect"
 			by.WouldIgnore = false
 			g.record(by, "Disconnected")

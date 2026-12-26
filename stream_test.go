@@ -39,8 +39,8 @@ func TestDashboardStream(t *testing.T) {
 	}
 	read(`"Remaining":-1`)
 	g.mu.Lock()
-	g.resetIdle(activity{Name: "Test client"})
+	g.resetIdle(activity{Action: "GET /api/v0/options"})
 	g.mu.Unlock()
 	defer g.timer.Stop()
-	read("Test client")
+	read("GET /api/v0/options")
 }
