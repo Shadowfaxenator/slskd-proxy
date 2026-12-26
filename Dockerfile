@@ -1,6 +1,6 @@
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS build
 WORKDIR /src
-COPY go.mod *.go ./
+COPY dashboard.html go.mod *.go ./
 RUN go test ./...
 ARG TARGETOS
 ARG TARGETARCH

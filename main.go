@@ -17,6 +17,9 @@ import (
 )
 
 type gate struct {
+	last          time.Time
+	reason        string
+	panel         dashboard
 	waitFor       []string
 	mu            sync.Mutex
 	endpoint, key string
@@ -71,6 +74,7 @@ func (g *gate) call(ctx context.Context, method, endpoint string, out any) error
 func (g *gate) ensure(parent context.Context) error {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.last = time.Now()
 	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	sent := false
@@ -80,10 +84,12 @@ func (g *gate) ensure(parent context.Context) error {
 			return err
 		}
 		if *s.IsLoggedIn {
+			g.reason = ""
 			g.arm(g.idle)
 			return nil
 		}
 		if !sent && !s.IsConnected && !s.IsConnecting && !s.IsLoggingIn && !s.IsTransitioning {
+			g.reason = ""
 			g.arm(g.idle) // A cancelled PUT may still complete upstream.
 			if err := g.call(ctx, "PUT", g.endpoint, nil); err != nil {
 				return err
@@ -117,7 +123,9 @@ func (g *gate) expire() {
 	for _, direction := range g.waitFor {
 		busy, err := g.transferring(ctx, direction)
 		if err != nil || busy {
+			g.reason = "Waiting for " + direction
 			if err != nil {
+				g.reason = "Could not check " + direction
 				log.Printf("cannot check %s: %v, retrying in 30s", direction, err)
 			}
 			g.arm(30 * time.Second)
@@ -125,15 +133,21 @@ func (g *gate) expire() {
 		}
 	}
 	if err := g.call(ctx, "DELETE", g.endpoint, nil); err != nil {
+		g.reason = "Disconnect failed"
 		log.Printf("disconnect failed: %v, retrying in 30s", err)
 		g.arm(30 * time.Second)
 		return
 	}
+	g.reason = ""
 	g.deadline = time.Time{}
 	log.Print("idle timeout: disconnected")
 }
 
 func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/proxy" || strings.HasPrefix(r.URL.Path, "/proxy/") {
+		g.dashboardHTTP(w, r)
+		return
+	}
 	if g.match == nil || g.match.MatchString(r.Method+" "+r.URL.Path) {
 		if err := g.ensure(r.Context()); err != nil {
 			log.Printf("login check: %v", err)

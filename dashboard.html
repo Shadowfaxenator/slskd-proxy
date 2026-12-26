@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>slskd proxy · Status</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101419;color:#eef3f6;font:16px system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:780px;margin:6vh auto;padding:20px}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:21px;letter-spacing:-.7px}em{color:#65dfc5;font-style:normal}a{color:#76e3cd;text-decoration:none;font-size:14px}section,article{background:#191f26;border:1px solid #303941;border-radius:18px;padding:24px;margin-top:16px}section{background:linear-gradient(115deg,#183532,#172027);padding:30px}small,footer,p{color:#acbdc6;font-size:14px}small{display:block}strong{font-size:clamp(36px,9vw,76px);letter-spacing:-.04em;display:block;margin:10px 0}#badge{background:#10191c;color:#c1ced3;font-size:13px;border-radius:40px;padding:6px 12px}#badge.online{color:#72efd1}#track{height:6px;background:#36474b;border-radius:9px;overflow:hidden}#bar{height:100%;width:0;background:#67e1c4}p{margin:14px 0 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}b{display:block;font-size:32px;margin:5px 0}.row{padding:14px 0;border-bottom:1px solid #303941}.row:last-child{border:0}.row span{text-align:right}article.details{padding-block:8px}footer{margin-top:20px;font-size:12px}button{background:none;color:#bceee4;border:1px solid #40514f;padding:8px 14px;border-radius:9px;cursor:pointer}button:disabled{opacity:.5}@media(max-width:500px){main{margin:0 auto;padding:14px}section,article{padding:16px}.grid{gap:8px}small{font-size:13px}.row{font-size:14px}}
+</style></head>
+<body><main>
+<header><h1><em>◈</em> slskd proxy</h1><a href="/">Open slskd ↗</a></header>
+<section><div class="row" style="border:0;padding:0"><small id="label">Idle countdown</small><span id="badge">Checking…</span></div>
+<strong id="clock">—</strong><div id="track"><div id="bar"></div></div><p id="note">Reading proxy status…</p></section>
+<div class="grid">
+<article><small><em>↑</em> Active uploads</small><b id="up">—</b><small id="wu"></small></article>
+<article><small><em>↓</em> Active downloads</small><b id="down">—</b><small id="wd"></small></article>
+</div>
+<article class="details">
+<div class="row"><small>Last matching request</small><span id="last">—</span></div>
+<div class="row"><small>Idle timeout</small><span id="idle">—</span></div>
+<div class="row"><small>Activity filter</small><span id="filter">—</span></div>
+<div class="row"><small>Proxy uptime</small><span id="uptime">—</span></div></article>
+<footer><span id="fresh" role="status">Connecting to proxy…</span><button id="refresh">Refresh</button></footer>
+</main><script>
+const el=id=>document.getElementById(id),set=(id,v)=>el(id).textContent=v
+let data,stamp,busy=false
+function duration(ms){
+ const s=Math.floor(ms/1000)
+ return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':')
+}
+function tick(){
+ if(!data)return
+ const elapsed=performance.now()-stamp, left=Math.max(0,data.Remaining-elapsed)
+ set('clock',data.Remaining<0?'Inactive':left?duration(Math.ceil(left/1000)*1000):'Checking…')
+ el('bar').style.width=Math.min(100,100*left/(data.Reason?30000:data.Idle))+'%'
+ set('last',data.Since<0?'None yet':duration(data.Since+elapsed)+' ago')
+ set('uptime',duration(data.Uptime+elapsed))
+}
+async function refresh(){
+ if(busy)return
+ busy=true;el('refresh').disabled=true
+ try{
+ const res=await fetch('/proxy/status',{cache:'no-store',signal:AbortSignal.timeout(40000)})
+ if(!res.ok)throw Error()
+ data=await res.json();stamp=performance.now()
+ set('badge',data.Connection);el('badge').className=data.Connection==='Online'?'online':''
+ set('label',data.Reason?'Next retry':'Idle countdown')
+ set('note',data.Reason||(data.Remaining<0?'No disconnect scheduled.':'The proxy checks for active transfers at expiry.'))
+ if(!data.Reason&&data.Remaining>=0&&!data.WaitUploads&&!data.WaitDownloads)set('note','Disconnect scheduled at expiry.')
+ set('up',data.Uploads??'—');set('down',data.Downloads??'—')
+ for(const [id,on] of [['wu',data.WaitUploads],['wd',data.WaitDownloads]])set(id,on?'Delays disconnect':'Ignored at expiry')
+ set('idle',duration(data.Idle));set('filter',data.Filtered?'Custom rules':'All proxied requests')
+ set('fresh','Updated '+new Date().toLocaleTimeString()+' · Read only')
+ tick()
+ }catch{
+ data=null;set('badge','Unavailable');el('badge').className=''
+ for(const id of ['clock','up','down','last','uptime'])set(id,'—')
+ el('bar').style.width='0';set('note','Cannot reach the proxy.');set('fresh','Retrying automatically')
+ }finally{busy=false;el('refresh').disabled=false}
+}
+el('refresh').onclick=refresh
+setInterval(tick,500);setInterval(()=>{if(!document.hidden)refresh()},5000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+refresh()
+</script></body></html>

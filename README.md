@@ -7,39 +7,39 @@ to true in slskd.yml. The proxy does nothing until the first matching request.
 
 ## Docker Compose
 
-The image `ghcr.io/shadowfaxenator/slskd-proxy:latest` is public. You can
-pull it without a GitHub account, token or registry login. Configure the
-proxy directly in [compose.yaml](compose.yaml). No `.env` file or local
-build is required.
+Paste [compose.yaml](compose.yaml) into TOS 7 Container Manager → Projects →
+Add → Create YAML File. All settings are inline. No separate environment file
+or local build is required for a published image.
 
-### TerraMaster TOS 7
+1. For a private GHCR image, sign in to ghcr.io on the NAS with your GitHub
+   username and a classic personal access token with read:packages access.
+   Keep the registry token in the registry login settings.
+2. Replace media_default with the network slskd already uses. Set SLSKD_URL
+   to its internal address and replace SLSKD_API_KEY with its readwrite key.
+3. Validate and apply. Open http://NAS-IP:8080 and use your slskd login.
+   The port binds all interfaces. Restrict access to your trusted LAN.
+   Keep the populated YAML private. Container administrators can read these
+   values. Escape literal dollar signs in Compose values as $$.
 
-1. Open **Container Manager → Projects → Add**. Choose a project name and
-   path, select **Create YAML File** and paste the contents of [compose.yaml](compose.yaml).
-2. Replace `media_default` with the Docker network used by slskd. Check
-   that `SLSKD_URL` points to slskd on that network. The default assumes
-   the service is named `slskd` and listens on port `5030`.
-3. Replace `REPLACE_WITH_SLSKD_API_KEY` with your slskd readwrite API key.
-   Leave `WEBHOOK_SECRET` empty to keep email alerts disabled.
-4. Validate the YAML and select **Apply**. Open `http://NAS-IP:8080`
-   using your NAS address and sign in with your slskd credentials.
+For CLI deployment use docker compose pull followed by docker compose up -d.
+The image workflow builds for Linux amd64 and arm64 on pushes to main,
+tagged latest and with the full commit SHA. To build locally instead,
+replace the image line with `build: .` in a checkout of this repository.
 
-The published port binds to all interfaces. Restrict access to your trusted LAN.
-Keep your edited YAML private. Container administrators can read the credentials.
-Escape literal dollar signs in Compose values as `$$`.
+## Proxy dashboard
 
-### Docker CLI
+Open **http://NAS-IP:8080/proxy/** using your published host port (for
+example, `http://192.168.1.123:5032/proxy/` with `5032:8080`). The root
+path still opens slskd. The dashboard and `GET /proxy/status` are read-only
+and **require no login**. Anyone who can reach the proxy can see this
+information. Limit network access to trusted clients.
 
-From the directory containing your edited `compose.yaml`, run
-
-```sh
-docker compose pull
-docker compose up -d
-```
-
-Pushes to `main` publish Linux AMD64 and ARM64 images tagged with `latest`
-and the full commit SHA. To build locally, replace the `image` line with
-`build: .` in a checkout of this repository.
+The idle countdown switches to a retry countdown when disconnect is deferred.
+The page also shows proxy uptime, last matching request, login state, active
+transfer counts and which directions delay disconnect. A dash means no
+reading is available. The visible page refreshes every five seconds. Upstream
+readings are cached for 15 seconds across tabs. Viewing the dashboard does
+not connect to Soulseek or reset the timer. Following **Open slskd** can do both.
 
 ## Without Docker
 
@@ -51,7 +51,7 @@ local network or HTTPS for the upstream.
 
 ## Behavior
 
-Every HTTP request, including the initial WebSocket handshake, triggers
+Every matching proxied HTTP request, including the initial WebSocket handshake, triggers
 GET /api/v0/server. If offline the proxy sends PUT and waits for isLoggedIn
 before forwarding. Checks are serialized. Each check has a 30 second timeout
 after acquiring the lock. A failure returns 502. The control key is used only
@@ -69,7 +69,7 @@ Initializing and InProgress transfers postpone disconnect. Requested, queued
 and completed files do not. The proxy checks again every 30 seconds until
 clear. A failed status check keeps the connection open for another attempt.
 A new matching request restarts the full idle timeout. Transfer checks go
-directly to slskd. They run only after idle expiry. A transfer could still
+directly to slskd. The timer checks at expiry. The dashboard can read counts independently. A transfer could still
 start between a check and the disconnect. Long HTTP requests and WebSocket
 messages do not extend the timer. Failed disconnects retry every 30 seconds.
 Restarting the proxy loses its timer. Direct slskd traffic bypasses it.

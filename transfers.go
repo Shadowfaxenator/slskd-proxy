@@ -31,35 +31,41 @@ type transferUser struct {
 }
 
 func (g *gate) transferring(ctx context.Context, direction string) (bool, error) {
+	n, err := g.activeCount(ctx, direction)
+	return n > 0, err
+}
+
+func (g *gate) activeCount(ctx context.Context, direction string) (int, error) {
+	count := 0
 	endpoint := strings.TrimSuffix(g.endpoint, "/server") + "/transfers/" + direction
 	var users []transferUser
 	if err := g.call(ctx, "GET", endpoint, &users); err != nil {
-		return false, err
+		return 0, err
 	}
 	if users == nil {
-		return false, fmt.Errorf("missing transfer list")
+		return 0, fmt.Errorf("missing transfer list")
 	}
 	for _, user := range users {
 		if user.Directories == nil {
-			return false, fmt.Errorf("missing directories")
+			return 0, fmt.Errorf("missing directories")
 		}
 		for _, dir := range user.Directories {
 			if dir.Files == nil {
-				return false, fmt.Errorf("missing files")
+				return 0, fmt.Errorf("missing files")
 			}
 			for _, file := range dir.Files {
 				// slskd encodes flags as e.g. "Queued, Remotely".
 				state, _, _ := strings.Cut(file.State, ",")
 				switch strings.TrimSpace(state) {
 				case "Initializing", "InProgress":
-					return true, nil
+					count++
 				case "Requested", "Queued", "Completed":
 					continue
 				default:
-					return false, fmt.Errorf("unknown transfer state")
+					return 0, fmt.Errorf("unknown transfer state")
 				}
 			}
 		}
 	}
-	return false, nil
+	return count, nil
 }
