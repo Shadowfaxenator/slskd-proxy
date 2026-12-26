@@ -116,14 +116,48 @@ func (d *dailyStats) view(now time.Time) dailyView {
 	return v
 }
 
-func (g *gate) trackDaily() {
+func (g *gate) monitorSession() {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		var s status
-		_ = g.call(ctx, http.MethodGet, g.endpoint, &s)
-		cancel()
+		g.mu.Lock()
+		g.checkSession()
+		g.mu.Unlock()
 		<-ticker.C
 	}
+}
+
+// Caller holds g.mu so only a fresh, real login state can change the timer.
+// Repeated observations must leave existing idle and transfer deadlines alone.
+func (g *gate) checkSession() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var s status
+	if g.call(ctx, http.MethodGet, g.endpoint, &s) != nil {
+		return
+	}
+	if *s.IsLoggedIn {
+		if !g.deadline.IsZero() {
+			return
+		}
+		by := activity{At: time.Now(), Action: "Existing login detected"}
+		g.connection = &by
+		g.reason = ""
+		g.resetIdle(by)
+		g.record(by, "Timer started")
+	} else {
+		if g.deadline.IsZero() || s.IsConnected || s.IsConnecting || s.IsLoggingIn || s.IsTransitioning {
+			return
+		}
+		if g.timer != nil {
+			g.timer.Stop()
+		}
+		g.deadline = time.Time{}
+		g.reason = ""
+		g.record(activity{Action: "Logout detected"}, "Timer stopped")
+	}
+	g.panel.mu.Lock()
+	g.panel.sampled = time.Time{}
+	g.panel.mu.Unlock()
+	g.notifyDashboard()
 }

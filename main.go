@@ -249,7 +249,7 @@ func main() {
 		time.Local = loc
 	}
 	g.daily.load(os.Getenv("STATS_FILE"))
-	go g.trackDaily()
+	go g.monitorSession()
 	log.Print("listening on ", s.Addr)
 	log.Fatal(s.ListenAndServe())
 }

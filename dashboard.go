@@ -149,6 +149,11 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 func (g *gate) snapshot(subscribe bool) (snapshot, <-chan struct{}) {
 	v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.mode == "smart" || g.mode == "custom", Mode: g.mode, HistoryLimit: g.limit}
 	g.mu.Lock()
+	// A dashboard sample can discover an external login before the next poll.
+	// Verify under the session lock instead of trusting a cached reading.
+	if v.Connection == "Online" && g.deadline.IsZero() {
+		g.checkSession()
+	}
 	g.policy.mu.Lock()
 	v.History = slices.Clone(g.history)
 	g.policy.mu.Unlock()

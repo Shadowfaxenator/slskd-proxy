@@ -22,6 +22,8 @@ The Compose volume `proxy_stats:/stats` saves daily totals every five minutes an
 
 ## Connection rules
 
+The proxy checks for an existing Soulseek login at startup and every 30 seconds, even with the dashboard closed. An online session without a timer gets the full idle timeout from detection. External logout clears the timer. Checks never extend a running timer. Activity sent directly to slskd cannot reset it. Active transfer protection still applies.
+
 **Smart mode** forwards all requests. Opening the UI, polling status, viewing history, rescanning shares and reconnecting WebSockets leave the timer alone. In smart mode, successful proxied GETs to `/api/v0/server` and `/api/v0/application` report connected and logged in so clients can submit searches while offline. The dashboard, direct slskd API and WebSocket events show real status. Errors pass through. If slskd disables search while offline, press **Connect** on the dashboard first. API clients can submit searches directly.
 
 - `smart` (default) wakes and resets the timer only for enabled actions below.
