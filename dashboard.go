@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"log"
 	"net/http"
 	"slices"
 	"sync"
@@ -69,6 +70,10 @@ type snapshot struct {
 func (g *gate) dashboardHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")
+	if r.URL.Path == "/proxy/connect" || r.URL.Path == "/proxy/disconnect" {
+		g.dashboardAction(w, r)
+		return
+	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.Header().Set("Allow", "GET, HEAD")
 		w.WriteHeader(405)
@@ -95,4 +100,43 @@ func (g *gate) dashboardHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		w.Header().Set("Allow", "POST")
+		w.WriteHeader(405)
+		return
+	}
+	action := r.URL.Path[len("/proxy/"):]
+	if r.Header.Get("X-Proxy-Action") != action || http.NewCrossOriginProtection().Check(r) != nil {
+		w.WriteHeader(403)
+		return
+	}
+	var err error
+	if action == "connect" {
+		err = g.ensure(r.Context())
+	} else {
+		g.mu.Lock()
+		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		err = g.call(ctx, "DELETE", g.endpoint, nil)
+		cancel()
+		if err == nil {
+			if g.timer != nil {
+				g.timer.Stop()
+			}
+			g.deadline = time.Time{}
+			g.reason = ""
+		}
+		g.mu.Unlock()
+	}
+	g.panel.mu.Lock()
+	g.panel.sampled = time.Time{}
+	g.panel.mu.Unlock()
+	if err != nil {
+		log.Printf("dashboard %s: %v", action, err)
+		w.WriteHeader(502)
+		return
+	}
+	w.WriteHeader(204)
 }

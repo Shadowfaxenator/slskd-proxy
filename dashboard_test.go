@@ -63,3 +63,60 @@ func TestDashboard(t *testing.T) {
 		server.Close()
 	}
 }
+
+func TestDashboardActions(t *testing.T) {
+	var online, fail atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v0/server" {
+			fmt.Fprint(w, "[]")
+			return
+		}
+		switch r.Method {
+		case "GET":
+			fmt.Fprintf(w, `{"isLoggedIn":%t}`, online.Load())
+		case "PUT":
+			online.Store(true)
+		case "DELETE":
+			if fail.Load() {
+				w.WriteHeader(500)
+				return
+			}
+			online.Store(false)
+		}
+	}))
+	defer server.Close()
+	g := gate{endpoint: server.URL + "/api/v0/server", idle: time.Hour}
+	call := func(method, name, header, origin string, want int) {
+		t.Helper()
+		r := httptest.NewRequest(method, "http://nas:5032/proxy/"+name, nil)
+		r.Header.Set("X-Proxy-Action", header)
+		r.Header.Set("Origin", origin)
+		w := httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("%s got %d want %d", name, w.Code, want)
+		}
+	}
+	local := "http://nas:5032"
+	call("GET", "connect", "connect", local, 405)
+	call("POST", "connect", "", local, 403)
+	call("POST", "connect", "connect", "http://other", 403)
+	if g.sample().Connection != "Offline" {
+		t.Fatal("unexpected login")
+	}
+	call("POST", "connect", "connect", local, 204)
+	if g.sample().Connection != "Online" || g.deadline.IsZero() {
+		t.Fatal("connect failed")
+	}
+	before := g.deadline
+	fail.Store(true)
+	call("POST", "disconnect", "disconnect", local, 502)
+	if g.deadline != before {
+		t.Fatal("failed disconnect lost timer")
+	}
+	fail.Store(false)
+	call("POST", "disconnect", "disconnect", local, 204)
+	if g.sample().Connection != "Offline" || !g.deadline.IsZero() || g.timer.Stop() {
+		t.Fatal("disconnect failed")
+	}
+}

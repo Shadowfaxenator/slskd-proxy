@@ -30,9 +30,14 @@ replace the image line with `build: .` in a checkout of this repository.
 
 Open **http://NAS-IP:8080/proxy/** using your published host port (for
 example, `http://192.168.1.123:5032/proxy/` with `5032:8080`). The root
-path still opens slskd. The dashboard and `GET /proxy/status` are read-only
-and **require no login**. Anyone who can reach the proxy can see this
-information. Limit network access to trusted clients.
+path still opens slskd. The dashboard and its controls **require no login**. Anyone who can reach
+the proxy can control the connection. Restrict it to your trusted LAN.
+
+- **Connect** logs in to Soulseek and starts the idle timer.
+- **Disconnect** asks for confirmation, then immediately disconnects and
+  cancels the timer. This can interrupt transfers. The next matching request
+  (including background polling from an open slskd tab) can reconnect.
+- **Refresh** and `GET /proxy/status` only read status.
 
 The idle countdown switches to a retry countdown when disconnect is deferred.
 The page also shows proxy uptime, last matching request, login state, active
