@@ -17,6 +17,7 @@ import (
 )
 
 type gate struct {
+	daily dailyStats
 	policy
 	changed chan struct{}
 
@@ -69,6 +70,11 @@ func (g *gate) call(ctx context.Context, method, endpoint string, out any) error
 		if s, ok := out.(*status); ok && s.IsLoggedIn == nil {
 			return fmt.Errorf("missing isLoggedIn")
 		}
+	}
+	if s, ok := out.(*status); ok {
+		g.daily.observe(time.Now(), *s.IsLoggedIn)
+	} else if method == "DELETE" && endpoint == g.endpoint {
+		g.daily.observe(time.Now(), false)
 	}
 	_, err = io.Copy(io.Discard, resp.Body)
 	return err
@@ -235,6 +241,15 @@ func main() {
 		}
 	}}
 	s := http.Server{Addr: env("LISTEN", "127.0.0.1:8080"), Handler: withEmail(g), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
+	if zone := os.Getenv("TZ"); zone != "" {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			log.Fatal("invalid TZ")
+		}
+		time.Local = loc
+	}
+	g.daily.load(os.Getenv("STATS_FILE"))
+	go g.trackDaily()
 	log.Print("listening on ", s.Addr)
 	log.Fatal(s.ListenAndServe())
 }

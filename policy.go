@@ -150,6 +150,7 @@ func (g *gate) serverResponse(resp *http.Response) error {
 			g.timer.Stop()
 		}
 		g.deadline = time.Time{}
+		g.daily.observe(time.Now(), false)
 		g.record(by, "Disconnected")
 	}
 	g.panel.mu.Lock()

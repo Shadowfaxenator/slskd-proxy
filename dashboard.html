@@ -12,6 +12,7 @@
 #result:empty{display:none}
 .source{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}.source small{font-size:12px}.details .row>small{flex-shrink:0}@media(max-width:500px){.row.event{align-items:flex-start;flex-direction:column;gap:6px}.row.event span{text-align:left}}
 #events{max-height:300px;overflow:auto}#events .row{font-size:13px;align-items:start}#events small{font-size:12px}#events div{overflow-wrap:anywhere}#events span{color:#72efd1;flex-shrink:0}#events .passive{color:#acbdc6}summary{cursor:pointer}
+#today,#average{font-size:clamp(20px,5.6vw,32px)}
 </style></head>
 <body><main>
 <header><h1><em>◈</em> slskd proxy</h1><a href="/">Open slskd ↗</a></header>
@@ -20,6 +21,10 @@
 <div class="grid">
 <article><small><em>↑</em> Active uploads</small><b id="up">—</b><small id="wu"></small></article>
 <article><small><em>↓</em> Active downloads</small><b id="down">—</b><small id="wd"></small></article>
+</div>
+<div class="grid">
+<article><small>Connected today</small><b id="today">—</b><small id="zone"></small></article>
+<article><small>Daily average</small><b id="average">—</b><small id="days"></small></article>
 </div>
 <article class="details">
 <div class="row event"><small>Last connection request</small><span class="source"><span id="initiator">—</span><small id="initiatorTime"></small></span></div>
@@ -66,7 +71,7 @@ async function refresh(){
  render(await res.json())
  }catch{
  stale=false;data=null;set('badge','Unavailable');el('badge').className=''
- for(const id of ['clock','up','down','last','uptime','initiator','resetter','initiatorTime','resetterTime'])set(id,'—')
+ for(const id of ['clock','up','down','last','uptime','today','average','zone','days','initiator','resetter','initiatorTime','resetterTime'])set(id,'—')
  el('bar').style.width='0';set('note','Cannot reach the proxy.');set('fresh','Retrying automatically')
  }finally{busy=false;el('refresh').disabled=acting;buttons()}
 }
@@ -91,6 +96,11 @@ function render(value){
  stale=false
  data=value;stamp=performance.now()
  showSource('initiator',data.LastConnect);showSource('resetter',data.LastReset)
+ const n=data.DaysObserved
+ set('today',n?duration(data.TodayMS):'—')
+ set('average',n?duration(data.AverageMS):'—')
+ set('days',n?n+' observed day'+(n===1?'':'s')+' · Last 30 days':'Awaiting data')
+ set('zone',data.TimeZone||'')
  set('badge',data.Connection);el('badge').className=data.Connection==='Online'?'online':''
  set('label',data.Reason?'Next retry':'Idle countdown')
  set('note',data.Reason||(data.Remaining<0?'No disconnect scheduled.':'The proxy checks for active transfers at expiry.'))

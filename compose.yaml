@@ -4,7 +4,10 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080" # Restrict to your trusted LAN
+    volumes:
+      - proxy_stats:/stats
     environment:
+      TZ: "UTC"
       SLSKD_URL: "http://slskd:5030"
       SLSKD_API_KEY: "REPLACE_WITH_SLSKD_API_KEY"
       IDLE_TIMEOUT: "60m"
@@ -31,3 +34,6 @@ networks:
   backend:
     external: true
     name: "slskd_default"
+
+volumes:
+  proxy_stats:

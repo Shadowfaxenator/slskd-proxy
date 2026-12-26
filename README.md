@@ -14,6 +14,12 @@ Open `http://NAS-IP:8080/` for slskd or `/proxy/` for timers, transfers and **Co
 
 Recent requests group matching methods, route categories and decisions with a count and latest timestamp. Counts reset on eviction or restart. Activity records contain no client IPs or app names.
 
+## Connection time
+
+**Connected today** and **Daily average** measure real Soulseek login time, even with the dashboard closed. The average includes observed days in the last 30 calendar days, including partial days and zero-use days. Tracking starts on upgrade. The proxy checks status every 30 seconds without waking Soulseek. Gaps over 75 seconds are excluded.
+
+The Compose volume `proxy_stats:/stats` saves daily totals every five minutes and on login state changes. Keep this volume when recreating the container. Choose your timezone before starting.
+
 ## Connection rules
 
 **Smart mode** forwards all requests. Opening the UI, polling status, viewing history, rescanning shares and reconnecting WebSockets leave the timer alone. In smart mode, successful proxied GETs to `/api/v0/server` and `/api/v0/application` report connected and logged in so clients can submit searches while offline. The dashboard, direct slskd API and WebSocket events show real status. Errors pass through. If slskd disables search while offline, press **Connect** on the dashboard first. API clients can submit searches directly.
@@ -33,6 +39,8 @@ Set these under `environment` in Compose. Email alerts require a slskd `PrivateM
 | --- | --- | --- |
 | `SLSKD_URL` | `http://slskd:5030` | Internal slskd address. |
 | `SLSKD_API_KEY` | Required | Readwrite key for connection and transfer checks. |
+| `TZ` | `UTC` | Calendar day timezone, e.g. `Asia/Nicosia`. |
+| `STATS_FILE` | `/stats/daily.json` | Daily totals file. Empty disables persistence. |
 | `LISTEN` | `:8080` | Address and port inside the container. |
 | `IDLE_TIMEOUT` | `60m` | Time since the last matching request before disconnect checks begin. |
 | `WAIT_FOR_UPLOADS` | `true` | Wait for active uploads before automatic disconnect. |

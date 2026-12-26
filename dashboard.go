@@ -62,6 +62,7 @@ func (g *gate) sample() readings {
 }
 
 type snapshot struct {
+	dailyView
 	Mode                   string
 	History                []decision
 	HistoryLimit           int
@@ -151,6 +152,7 @@ func (g *gate) snapshot(subscribe bool) (snapshot, <-chan struct{}) {
 	g.policy.mu.Lock()
 	v.History = slices.Clone(g.history)
 	g.policy.mu.Unlock()
+	v.dailyView = g.daily.view(time.Now())
 	v.Uptime = time.Since(started).Milliseconds()
 	v.LastConnect, v.LastReset = g.connection, g.reset
 	v.Reason = g.reason
