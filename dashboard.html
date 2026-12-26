@@ -3,14 +3,20 @@
 <title>slskd proxy · Status</title><link rel="icon" href="data:,">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101419;color:#eef3f6;font:16px system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:780px;margin:6vh auto;padding:20px}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:21px;letter-spacing:-.7px}em{color:#65dfc5;font-style:normal}a{color:#76e3cd;text-decoration:none;font-size:14px}section,article{background:#191f26;border:1px solid #303941;border-radius:18px;padding:24px;margin-top:16px}section{background:linear-gradient(115deg,#183532,#172027);padding:30px}small,footer,p{color:#acbdc6;font-size:14px}small{display:block}strong{font-size:clamp(36px,9vw,76px);letter-spacing:-.04em;display:block;margin:10px 0}#badge{background:#10191c;color:#c1ced3;font-size:13px;border-radius:40px;padding:6px 12px}#badge.online{color:#72efd1}#track{height:6px;background:#36474b;border-radius:9px;overflow:hidden}#bar{height:100%;width:0;background:#67e1c4}p{margin:14px 0 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}b{display:block;font-size:32px;margin:5px 0}.row{padding:14px 0;border-bottom:1px solid #303941}.row:last-child{border:0}.row span{text-align:right}article.details{padding-block:8px}footer{margin-top:20px;font-size:12px}button{background:none;color:#bceee4;border:1px solid #40514f;padding:8px 14px;border-radius:9px;cursor:pointer}button:disabled{opacity:.5}@media(max-width:500px){main{margin:0 auto;padding:14px}section,article{padding:16px}.grid{gap:8px}small{font-size:13px}.row{font-size:14px}}
-#controls{display:flex;gap:12px;margin-top:20px}#controls button{flex:1;font:600 15px system-ui;padding:11px}#connect{background:#72efd1;color:#102522}#disconnect{color:#ffbdb4;border-color:#985e5a}#result:empty{display:none}
+#toggle{display:flex;align-items:center;justify-content:center;gap:9px;margin-top:20px;width:100%;min-height:46px;font:600 15px system-ui}
+#toggle[data-action=connect]{background:#72efd1;color:#102522}
+#toggle[data-action=disconnect]{color:#ffbdb4;border-color:#985e5a;background:#291e21}
+#toggle:enabled:hover{filter:brightness(1.13)}
+#toggle:focus-visible{outline:3px solid white;outline-offset:3px}
+#toggle:disabled{cursor:default}
+#result:empty{display:none}
 .source{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}.source small{font-size:12px}.details .row>small{flex-shrink:0}@media(max-width:500px){.row.event{align-items:flex-start;flex-direction:column;gap:6px}.row.event span{text-align:left}}
 #events{max-height:300px;overflow:auto}#events .row{font-size:13px;align-items:start}#events small{font-size:12px}#events div{overflow-wrap:anywhere}#events span{color:#72efd1;flex-shrink:0}#events .passive{color:#acbdc6}summary{cursor:pointer}
 </style></head>
 <body><main>
 <header><h1><em>◈</em> slskd proxy</h1><a href="/">Open slskd ↗</a></header>
 <section><div class="row" style="border:0;padding:0"><small id="label">Idle countdown</small><span id="badge">Checking…</span></div>
-<strong id="clock">—</strong><div id="track"><div id="bar"></div></div><p id="note">Reading proxy status…</p><div id="controls"><button id="connect" disabled>Connect</button><button id="disconnect" disabled>Disconnect</button></div><p id="result" role="status"></p></section>
+<strong id="clock">—</strong><div id="track"><div id="bar"></div></div><p id="note">Reading proxy status…</p><button id="toggle" type="button" disabled><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v10M6.5 5.5a9 9 0 1 0 11 0"/></svg><span id="toggleLabel" aria-live="polite">Checking…</span></button><p id="result" role="status"></p></section>
 <div class="grid">
 <article><small><em>↑</em> Active uploads</small><b id="up">—</b><small id="wu"></small></article>
 <article><small><em>↓</em> Active downloads</small><b id="down">—</b><small id="wd"></small></article>
@@ -26,7 +32,7 @@
 <footer><span id="fresh" role="status">Connecting to proxy…</span><button id="refresh">Refresh</button></footer>
 </main><script>
 const el=id=>document.getElementById(id),set=(id,v)=>el(id).textContent=v
-let data,stamp,busy=false,acting=false
+let data,stamp,busy=false,acting='',stale=true
 function duration(ms){
  const s=Math.floor(ms/1000)
  return [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(n=>String(n).padStart(2,'0')).join(':')
@@ -49,7 +55,7 @@ function listen(){
  if(document.hidden)return
  stream=new EventSource('/proxy/events')
  stream.onmessage=e=>{if(!busy&&!acting){render(JSON.parse(e.data));buttons()}}
- stream.onerror=()=>set('fresh','Reconnecting…')
+ stream.onerror=()=>{stale=true;buttons();set('fresh','Reconnecting…')}
 }
 async function refresh(){
  if(busy||acting)return
@@ -59,7 +65,7 @@ async function refresh(){
  if(!res.ok)throw Error()
  render(await res.json())
  }catch{
- data=null;set('badge','Unavailable');el('badge').className=''
+ stale=false;data=null;set('badge','Unavailable');el('badge').className=''
  for(const id of ['clock','up','down','last','uptime','initiator','resetter','initiatorTime','resetterTime'])set(id,'—')
  el('bar').style.width='0';set('note','Cannot reach the proxy.');set('fresh','Retrying automatically')
  }finally{busy=false;el('refresh').disabled=acting;buttons()}
@@ -82,6 +88,7 @@ function renderEvents(value){
  if(!rows.length)list.textContent='No requests yet'
 }
 function render(value){
+ stale=false
  data=value;stamp=performance.now()
  showSource('initiator',data.LastConnect);showSource('resetter',data.LastReset)
  set('badge',data.Connection);el('badge').className=data.Connection==='Online'?'online':''
@@ -95,24 +102,31 @@ function render(value){
  tick()
 }
 function buttons(){
- const state=data?.Connection
- el('connect').disabled=acting||busy||state!=='Offline'
- el('disconnect').disabled=acting||busy||!['Online','Connecting'].includes(state)
+ const button=el('toggle'),state=data?.Connection
+ const name=stale?'':state==='Offline'?'connect':state==='Online'?'disconnect':''
+ button.dataset.action=name
+ button.disabled=Boolean(acting||busy||!name)
+ const label=acting==='connect'?'Connecting…':acting==='disconnect'?'Disconnecting…':
+   busy||stale?'Checking…':name==='connect'?'Connect':name==='disconnect'?'Disconnect':
+   state==='Connecting'?'Connecting…':'Unavailable'
+ set('toggleLabel',label)
 }
-async function action(name){
- if(acting||el(name).disabled)return
+async function action(){
+ const button=el('toggle')
+ if(button.disabled)return
+ const name=button.dataset.action
  const connect=name==='connect'
  if(!connect&&!confirm('Disconnect now? Active transfers may stop. The next matching proxy request will reconnect.'))return
- acting=true;buttons();el('refresh').disabled=true
- set('result',connect?'Connecting…':'Disconnecting…')
+ acting=name;buttons();el('refresh').disabled=true
+ set('result','')
  try{
   const res=await fetch('/proxy/'+name,{method:'POST',headers:{'X-Proxy-Action':name},signal:AbortSignal.timeout(45000)})
   if(!res.ok)throw Error()
-  set('result',connect?'Connected. Idle timer started.':'Disconnected. New proxy activity can reconnect.')
+
  }catch{set('result','Could not confirm the action. Check the connection status and proxy logs.')}
- finally{acting=false;await refresh();buttons()}
+ finally{acting='';await refresh();buttons()}
 }
-for(const name of ['connect','disconnect'])el(name).onclick=()=>action(name)
+el('toggle').onclick=action
 el('refresh').onclick=refresh
 setInterval(tick,500)
 document.addEventListener('visibilitychange',listen)
