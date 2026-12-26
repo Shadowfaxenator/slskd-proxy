@@ -17,6 +17,7 @@ import (
 )
 
 type gate struct {
+	waitFor       []string
 	mu            sync.Mutex
 	endpoint, key string
 	idle          time.Duration
@@ -33,12 +34,12 @@ type status struct {
 	IsConnected, IsConnecting, IsLoggingIn, IsTransitioning bool
 }
 
-func (g *gate) call(ctx context.Context, method string, out *status) error {
+func (g *gate) call(ctx context.Context, method, endpoint string, out any) error {
 	var body io.Reader
 	if method == "DELETE" {
 		body = strings.NewReader(`""`)
 	}
-	r, err := http.NewRequestWithContext(ctx, method, g.endpoint, body)
+	r, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil {
 		return err
 	}
@@ -52,13 +53,13 @@ func (g *gate) call(ctx context.Context, method string, out *status) error {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%s server: %s", method, resp.Status)
+		return fmt.Errorf("%s %s: %s", method, r.URL.Path, resp.Status)
 	}
 	if out != nil {
 		if err = json.NewDecoder(resp.Body).Decode(out); err != nil {
 			return err
 		}
-		if out.IsLoggedIn == nil {
+		if s, ok := out.(*status); ok && s.IsLoggedIn == nil {
 			return fmt.Errorf("missing isLoggedIn")
 		}
 	}
@@ -75,7 +76,7 @@ func (g *gate) ensure(parent context.Context) error {
 	sent := false
 	for {
 		var s status
-		if err := g.call(ctx, "GET", &s); err != nil {
+		if err := g.call(ctx, "GET", g.endpoint, &s); err != nil {
 			return err
 		}
 		if *s.IsLoggedIn {
@@ -84,7 +85,7 @@ func (g *gate) ensure(parent context.Context) error {
 		}
 		if !sent && !s.IsConnected && !s.IsConnecting && !s.IsLoggingIn && !s.IsTransitioning {
 			g.arm(g.idle) // A cancelled PUT may still complete upstream.
-			if err := g.call(ctx, "PUT", nil); err != nil {
+			if err := g.call(ctx, "PUT", g.endpoint, nil); err != nil {
 				return err
 			}
 			sent = true
@@ -113,7 +114,17 @@ func (g *gate) expire() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := g.call(ctx, "DELETE", nil); err != nil {
+	for _, direction := range g.waitFor {
+		busy, err := g.transferring(ctx, direction)
+		if err != nil || busy {
+			if err != nil {
+				log.Printf("cannot check %s: %v, retrying in 30s", direction, err)
+			}
+			g.arm(30 * time.Second)
+			return
+		}
+	}
+	if err := g.call(ctx, "DELETE", g.endpoint, nil); err != nil {
 		log.Printf("disconnect failed: %v, retrying in 30s", err)
 		g.arm(30 * time.Second)
 		return
@@ -143,11 +154,12 @@ func main() {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		log.Fatal("invalid SLSKD_URL")
 	}
-	idle, err := time.ParseDuration(env("IDLE_TIMEOUT", "30m"))
+	idle, err := time.ParseDuration(env("IDLE_TIMEOUT", "60m"))
 	if err != nil || idle <= 0 {
 		log.Fatal("invalid IDLE_TIMEOUT")
 	}
 	g := &gate{endpoint: strings.TrimRight(u.String(), "/") + "/api/v0/server", key: os.Getenv("SLSKD_API_KEY"), idle: idle}
+	g.waitFor = transferChecks()
 	if g.key == "" {
 		log.Fatal("set SLSKD_API_KEY")
 	}

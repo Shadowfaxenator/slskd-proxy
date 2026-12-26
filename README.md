@@ -13,7 +13,9 @@ Use the actual network name from docker network ls and your slskd service name.
     SLSKD_NETWORK=media_default
     SLSKD_URL=http://slskd:5030
     SLSKD_API_KEY=replace_with_your_key
-    IDLE_TIMEOUT=30m
+    IDLE_TIMEOUT=60m
+    WAIT_FOR_UPLOADS=true
+    WAIT_FOR_DOWNLOADS=true
 
 Run docker compose up -d --build and open http://127.0.0.1:8080 on the host.
 Use your existing slskd login. Point other clients at the proxy too.
@@ -23,7 +25,7 @@ Run docker compose logs -f proxy to see timeouts and failures.
 
 With Go 1.25.5 or later, export SLSKD_API_KEY in your shell and run
 go test ./... then go run . from this directory. Defaults are
-SLSKD_URL=http://127.0.0.1:5030, LISTEN=127.0.0.1:8080 and IDLE_TIMEOUT=30m.
+SLSKD_URL=http://127.0.0.1:5030, LISTEN=127.0.0.1:8080 and IDLE_TIMEOUT=60m.
 Use a direct upstream address, never the proxy itself. Prefer a trusted
 local network or HTTPS for the upstream.
 
@@ -38,9 +40,18 @@ Anyone reaching the proxy can trigger login before slskd authenticates them.
 Keep it private or put authentication in front of it. If the key is wrong,
 use the original slskd URL to fix it.
 
-After the last successful check the timer counts down to DELETE /api/v0/server.
-Failed disconnects retry every 30 seconds. No transfer monitoring is performed.
-Long requests, WebSocket messages and ongoing transfers do not extend the timer.
+After 60 minutes without a matching request, the proxy checks uploads and
+downloads before sending DELETE /api/v0/server. Both checks default to true.
+Set WAIT_FOR_UPLOADS or WAIT_FOR_DOWNLOADS to false to skip that direction.
+An existing IDLE_TIMEOUT in your environment overrides the new default.
+
+Initializing and InProgress transfers postpone disconnect. Requested, queued
+and completed files do not. The proxy checks again every 30 seconds until
+clear. A failed status check keeps the connection open for another attempt.
+A new matching request restarts the full idle timeout. Transfer checks go
+directly to slskd. They run only after idle expiry. A transfer could still
+start between a check and the disconnect. Long HTTP requests and WebSocket
+messages do not extend the timer. Failed disconnects retry every 30 seconds.
 Restarting the proxy loses its timer. Direct slskd traffic bypasses it.
 A manual disconnect may be reversed by the next request.
 

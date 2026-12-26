@@ -7,7 +7,9 @@ services:
     environment:
       SLSKD_URL: "${SLSKD_URL:-http://slskd:5030}"
       SLSKD_API_KEY: "${SLSKD_API_KEY:?Set SLSKD_API_KEY}"
-      IDLE_TIMEOUT: "${IDLE_TIMEOUT:-30m}"
+      IDLE_TIMEOUT: "${IDLE_TIMEOUT:-60m}"
+      WAIT_FOR_UPLOADS: "${WAIT_FOR_UPLOADS:-true}"
+      WAIT_FOR_DOWNLOADS: "${WAIT_FOR_DOWNLOADS:-true}"
       ACTIVITY_REGEX: "${ACTIVITY_REGEX:-}"
       WEBHOOK_SECRET: "${WEBHOOK_SECRET:-}"
       SMTP_HOST: "${SMTP_HOST:-smtp.gmail.com}"
