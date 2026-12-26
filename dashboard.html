@@ -5,6 +5,7 @@
 *{box-sizing:border-box}body{margin:0;background:#101419;color:#eef3f6;font:16px system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:780px;margin:6vh auto;padding:20px}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}h1{font-size:21px;letter-spacing:-.7px}em{color:#65dfc5;font-style:normal}a{color:#76e3cd;text-decoration:none;font-size:14px}section,article{background:#191f26;border:1px solid #303941;border-radius:18px;padding:24px;margin-top:16px}section{background:linear-gradient(115deg,#183532,#172027);padding:30px}small,footer,p{color:#acbdc6;font-size:14px}small{display:block}strong{font-size:clamp(36px,9vw,76px);letter-spacing:-.04em;display:block;margin:10px 0}#badge{background:#10191c;color:#c1ced3;font-size:13px;border-radius:40px;padding:6px 12px}#badge.online{color:#72efd1}#track{height:6px;background:#36474b;border-radius:9px;overflow:hidden}#bar{height:100%;width:0;background:#67e1c4}p{margin:14px 0 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}b{display:block;font-size:32px;margin:5px 0}.row{padding:14px 0;border-bottom:1px solid #303941}.row:last-child{border:0}.row span{text-align:right}article.details{padding-block:8px}footer{margin-top:20px;font-size:12px}button{background:none;color:#bceee4;border:1px solid #40514f;padding:8px 14px;border-radius:9px;cursor:pointer}button:disabled{opacity:.5}@media(max-width:500px){main{margin:0 auto;padding:14px}section,article{padding:16px}.grid{gap:8px}small{font-size:13px}.row{font-size:14px}}
 #controls{display:flex;gap:12px;margin-top:20px}#controls button{flex:1;font:600 15px system-ui;padding:11px}#connect{background:#72efd1;color:#102522}#disconnect{color:#ffbdb4;border-color:#985e5a}#result:empty{display:none}
 .source{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}.source small{font-size:12px}.details .row>small{flex-shrink:0}@media(max-width:500px){.row.event{align-items:flex-start;flex-direction:column;gap:6px}.row.event span{text-align:left}}
+#events{max-height:300px;overflow:auto}#events .row{font-size:13px;align-items:start}#events small{font-size:12px}#events div{overflow-wrap:anywhere}#events span{color:#72efd1;flex-shrink:0}#events .passive{color:#acbdc6}summary{cursor:pointer}
 </style></head>
 <body><main>
 <header><h1><em>◈</em> slskd proxy</h1><a href="/">Open slskd ↗</a></header>
@@ -19,8 +20,9 @@
 <div class="row event"><small>Last idle timer reset</small><span class="source"><span id="resetter">—</span><small id="resetterTime"></small></span></div>
 <div class="row"><small>Last matching request</small><span id="last">—</span></div>
 <div class="row"><small>Idle timeout</small><span id="idle">—</span></div>
-<div class="row"><small>Activity filter</small><span id="filter">—</span></div>
+<div class="row"><small>Activity mode</small><span id="filter">—</span></div>
 <div class="row"><small>Proxy uptime</small><span id="uptime">—</span></div></article>
+<article id="history"><details open><summary>Recent requests</summary><div id="events"></div></details></article>
 <footer><span id="fresh" role="status">Connecting to proxy…</span><button id="refresh">Refresh</button></footer>
 </main><script>
 const el=id=>document.getElementById(id),set=(id,v)=>el(id).textContent=v
@@ -62,6 +64,23 @@ async function refresh(){
  el('bar').style.width='0';set('note','Cannot reach the proxy.');set('fresh','Retrying automatically')
  }finally{busy=false;el('refresh').disabled=acting;buttons()}
 }
+function renderEvents(value){
+ el('history').hidden=!value.HistoryLimit
+ const list=el('events')
+ const rows=(value.History||[]).slice().reverse().map(event=>{
+  const row=document.createElement('div'),detail=document.createElement('div'),meta=document.createElement('small'),label=document.createElement('span')
+  row.className='row'
+  detail.textContent=event.Name+' · '+event.Client
+  meta.textContent=new Date(event.At).toLocaleTimeString()+' · '+event.Action
+  label.textContent=event.Decision
+  if(event.Decision==='Passive')label.className='passive'
+  if(event.WouldIgnore)meta.textContent+=' · Passive in smart mode'
+  detail.append(meta);row.append(detail,label)
+  return row
+ })
+ list.replaceChildren(...rows)
+ if(!rows.length)list.textContent='No requests yet'
+}
 function render(value){
  data=value;stamp=performance.now()
  showSource('initiator',data.LastConnect);showSource('resetter',data.LastReset)
@@ -71,7 +90,7 @@ function render(value){
  if(!data.Reason&&data.Remaining>=0&&!data.WaitUploads&&!data.WaitDownloads)set('note','Disconnect scheduled at expiry.')
  set('up',data.Uploads??'—');set('down',data.Downloads??'—')
  for(const [id,on] of [['wu',data.WaitUploads],['wd',data.WaitDownloads]])set(id,on?'Delays disconnect':'Ignored at expiry')
- set('idle',duration(data.Idle));set('filter',data.Filtered?'Custom rules':'All proxied requests')
+ set('idle',duration(data.Idle));set('filter',data.Mode);renderEvents(data)
  set('fresh','Updated '+new Date().toLocaleTimeString()+'')
  tick()
 }

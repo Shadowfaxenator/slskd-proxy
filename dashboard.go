@@ -62,6 +62,9 @@ func (g *gate) sample() readings {
 }
 
 type snapshot struct {
+	Mode                   string
+	History                []decision
+	HistoryLimit           int
 	LastConnect, LastReset *activity
 	readings
 	Uptime, Idle, Remaining, Since       int64
@@ -119,6 +122,10 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 			if g.timer != nil {
 				g.timer.Stop()
 			}
+			by := g.namedSource(r)
+			by.Action = "Dashboard disconnect"
+			by.WouldIgnore = false
+			g.record(by, "Disconnected")
 			g.deadline = time.Time{}
 			g.reason = ""
 		}
@@ -139,8 +146,11 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 }
 
 func (g *gate) snapshot(subscribe bool) (snapshot, <-chan struct{}) {
-	v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.match != nil}
+	v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.mode == "smart" || g.mode == "custom", Mode: g.mode, HistoryLimit: g.limit}
 	g.mu.Lock()
+	g.policy.mu.Lock()
+	v.History = slices.Clone(g.history)
+	g.policy.mu.Unlock()
 	v.Uptime = time.Since(started).Milliseconds()
 	v.LastConnect, v.LastReset = g.connection, g.reset
 	v.Reason = g.reason

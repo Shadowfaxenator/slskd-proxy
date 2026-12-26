@@ -12,6 +12,13 @@ services:
       WAIT_FOR_DOWNLOADS: "true"
       # Optional public labels only, e.g. '{"172.18.0.5":"Music server"}'
       CLIENT_NAMES: "{}"
+      ACTIVITY_MODE: "smart"
+      WAKE_ON_WEB_UI: "false"
+      WAKE_ON_SEARCH: "true"
+      WAKE_ON_DOWNLOAD: "true"
+      WAKE_ON_BROWSE: "true"
+      WAKE_ON_MESSAGE: "true"
+      ACTIVITY_HISTORY_SIZE: "50"
       ACTIVITY_REGEX: ""
       # Optional email notifications. Leave WEBHOOK_SECRET empty to disable.
       WEBHOOK_SECRET: ""

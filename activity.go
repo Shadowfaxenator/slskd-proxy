@@ -13,6 +13,7 @@ import (
 // Retain only the most recent event of each kind. Never trust forwarded
 // headers or expose raw paths, query strings, usernames or user agents.
 type activity struct {
+	WouldIgnore          bool
 	At                   time.Time
 	Client, Name, Action string
 }
@@ -89,6 +90,7 @@ var knownClients = []struct{ marker, label string }{
 
 func (g *gate) namedSource(r *http.Request) activity {
 	a := source(r)
+	a.WouldIgnore = g.mode == "observe" && !g.smart(r) && !serverCommand(r) && r.URL.Path != "/proxy/connect"
 	if name := g.clientNames[a.Client]; name != "" {
 		a.Name = name
 		return a

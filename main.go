@@ -17,6 +17,7 @@ import (
 )
 
 type gate struct {
+	policy
 	changed           chan struct{}
 	clientNames       map[string]string
 	connection, reset *activity
@@ -94,6 +95,14 @@ func (g *gate) ensure(parent context.Context, by activity) error {
 			}
 			g.reason = ""
 			g.resetIdle(by)
+			label := "Timer reset"
+			if sent {
+				label = "Connected"
+			}
+			if by.Action == "Dashboard connect" {
+				label = "Manual connect"
+			}
+			g.record(by, label)
 			return nil
 		}
 		if !sent && !s.IsConnected && !s.IsConnecting && !s.IsLoggingIn && !s.IsTransitioning {
@@ -171,8 +180,15 @@ func (g *gate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.dashboardHTTP(w, r)
 		return
 	}
-	if g.match == nil || g.match.MatchString(r.Method+" "+r.URL.Path) {
+	if serverCommand(r) {
+		g.next.ServeHTTP(w, r)
+		return
+	}
+	if !g.wake(r) {
+		g.record(g.namedSource(r), "Passive")
+	} else {
 		if err := g.ensure(r.Context(), g.namedSource(r)); err != nil {
+			g.record(g.namedSource(r), "Login failed")
 			log.Printf("login check: %v", err)
 			http.Error(w, "slskd login unavailable", http.StatusBadGateway)
 			return
@@ -210,7 +226,10 @@ func main() {
 			log.Fatal(err)
 		}
 	}
-	g.next = &httputil.ReverseProxy{Rewrite: func(p *httputil.ProxyRequest) {
+	if err := g.configurePolicy(); err != nil {
+		log.Fatal(err)
+	}
+	g.next = &httputil.ReverseProxy{ModifyResponse: g.serverResponse, Rewrite: func(p *httputil.ProxyRequest) {
 		p.SetURL(u)
 		p.SetXForwarded()
 	}}
