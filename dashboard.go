@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -84,19 +85,10 @@ func (g *gate) dashboardHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/proxy", "/proxy/":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Write(page)
+	case "/proxy/events":
+		g.stream(w, r)
 	case "/proxy/status":
-		v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.match != nil}
-		g.mu.Lock()
-		v.Uptime = time.Since(started).Milliseconds()
-		v.LastConnect, v.LastReset = g.connection, g.reset
-		v.Reason = g.reason
-		if !g.deadline.IsZero() {
-			v.Remaining = max(0, time.Until(g.deadline).Milliseconds())
-		}
-		if !g.last.IsZero() {
-			v.Since = time.Since(g.last).Milliseconds()
-		}
-		g.mu.Unlock()
+		v, _ := g.snapshot(false)
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(v)
 	default:
@@ -135,10 +127,77 @@ func (g *gate) dashboardAction(w http.ResponseWriter, r *http.Request) {
 	g.panel.mu.Lock()
 	g.panel.sampled = time.Time{}
 	g.panel.mu.Unlock()
+	g.mu.Lock()
+	g.notifyDashboard()
+	g.mu.Unlock()
 	if err != nil {
 		log.Printf("dashboard %s: %v", action, err)
 		w.WriteHeader(502)
 		return
 	}
 	w.WriteHeader(204)
+}
+
+func (g *gate) snapshot(subscribe bool) (snapshot, <-chan struct{}) {
+	v := snapshot{readings: g.sample(), Idle: g.idle.Milliseconds(), Remaining: -1, Since: -1, WaitUploads: slices.Contains(g.waitFor, "uploads"), WaitDownloads: slices.Contains(g.waitFor, "downloads"), Filtered: g.match != nil}
+	g.mu.Lock()
+	v.Uptime = time.Since(started).Milliseconds()
+	v.LastConnect, v.LastReset = g.connection, g.reset
+	v.Reason = g.reason
+	if !g.deadline.IsZero() {
+		v.Remaining = max(0, time.Until(g.deadline).Milliseconds())
+	}
+	if !g.last.IsZero() {
+		v.Since = time.Since(g.last).Milliseconds()
+	}
+	if subscribe && g.changed == nil {
+		g.changed = make(chan struct{})
+	}
+	changed := g.changed
+	g.mu.Unlock()
+	return v, changed
+
+}
+
+// Called with g.mu held. One notification wakes all current subscribers.
+func (g *gate) notifyDashboard() {
+	if g.changed != nil {
+		close(g.changed)
+		g.changed = nil
+	}
+}
+
+func (g *gate) stream(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("X-Accel-Buffering", "no")
+	if r.Method == "HEAD" {
+		return
+	}
+	ctrl := http.NewResponseController(w)
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		v, changed := g.snapshot(true)
+		payload, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		_ = ctrl.SetWriteDeadline(time.Now().Add(10 * time.Second))
+		if _, err = fmt.Fprintf(w, "data: %s\n\n", payload); err != nil || ctrl.Flush() != nil {
+			return
+		}
+		_ = ctrl.SetWriteDeadline(time.Time{})
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+		case <-changed:
+			// Coalesce bursts from asset requests.
+			select {
+			case <-r.Context().Done():
+				return
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+	}
 }

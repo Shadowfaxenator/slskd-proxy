@@ -17,6 +17,7 @@ import (
 )
 
 type gate struct {
+	changed           chan struct{}
 	clientNames       map[string]string
 	connection, reset *activity
 	last              time.Time
@@ -86,6 +87,11 @@ func (g *gate) ensure(parent context.Context, by activity) error {
 			return err
 		}
 		if *s.IsLoggedIn {
+			if sent {
+				g.panel.mu.Lock()
+				g.panel.sampled = time.Time{}
+				g.panel.mu.Unlock()
+			}
 			g.reason = ""
 			g.resetIdle(by)
 			return nil
@@ -117,6 +123,7 @@ func (g *gate) resetIdle(by activity) {
 }
 
 func (g *gate) arm(d time.Duration) {
+	g.notifyDashboard()
 	g.deadline = time.Now().Add(d)
 	if g.timer == nil {
 		g.timer = time.AfterFunc(d, g.expire)
@@ -152,6 +159,10 @@ func (g *gate) expire() {
 	}
 	g.reason = ""
 	g.deadline = time.Time{}
+	g.panel.mu.Lock()
+	g.panel.sampled = time.Time{}
+	g.panel.mu.Unlock()
+	g.notifyDashboard()
 	log.Print("idle timeout: disconnected")
 }
 

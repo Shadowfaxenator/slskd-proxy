@@ -10,7 +10,7 @@ Connects slskd to Soulseek on demand. By default, it disconnects after 60 idle m
 
 Open `http://NAS-IP:8080/` for slskd or `/proxy/` for timers, transfers and **Connect / Disconnect**. Use your published port.
 
-**Keep the dashboard on a trusted LAN.** Controls require no login. Disconnect can interrupt transfers. The next matching request reconnects, including background polling. Dashboard refreshes never reset the timer.
+**Keep the dashboard on a trusted LAN.** Controls require no login. Disconnect can interrupt transfers. The next matching request reconnects, including background polling. Live updates use server-sent events at `/proxy/events` and never reset the timer.
 
 The dashboard shows the last proxy connection request and idle timer reset with time, app name, direct client IP and request category. A reverse proxy or NAT may mask the original client. Restarting clears these records.
 
